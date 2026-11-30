@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手工水餃完全指南｜水餃皮 × 17道特色內餡</title>
+
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 React 與 ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- 引入 Babel 轉譯 JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- 引入 Firebase (Compat 版本) -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Quicksand:wght@500;700&display=swap');
+
+        :root {
+            --bg-cream: #FAF6F0;
+            --card-white: #FFFDF9;
+            --cocoa: #4A3E36;
+            --cocoa-light: #7D6E63;
+            --terracotta: #D48472;
+            --terracotta-soft: #F5E3DE;
+            --sage: #7E9A87;
+            --sage-soft: #E5EFE8;
+            --mustard: #D9A760;
+            --mustard-soft: #F7ECDA;
+            --border-warm: #E9DFD3;
+        }
+
+        body {
+            font-family: 'Quicksand', 'Noto Sans TC', sans-serif;
+            background-color: var(--bg-cream);
+            color: var(--cocoa);
+        }
+
+        .warm-scrollbar::-webkit-scrollbar { width: 8px; height: 6px; }
+        .warm-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .warm-scrollbar::-webkit-scrollbar-thumb { background-color: #DFD2C3; border-radius: 20px; }
+        .editable-textarea { resize: none; overflow: hidden; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // =====================================================================
+        // ===== 🔥 Firebase 設定區（與記帳本共用專案，獨立存放在 dumplingMasterGuide）=====
+        // =====================================================================
+        const FIREBASE_CONFIG = {
+            apiKey: "AIzaSyBHxPcS0K9tREYfA8ko8oaIXNazaY0AGv0",
+            authDomain: "travel-ledger-fac38.firebaseapp.com",
+            databaseURL: "https://travel-ledger-fac38-default-rtdb.firebaseio.com",
+            projectId: "travel-ledger-fac38",
+            storageBucket: "travel-ledger-fac38.firebasestorage.app",
+            messagingSenderId: "761494015306",
+            appId: "1:761494015306:web:1715289dca6097d59185b3",
+            measurementId: "G-R1FD083CK7"
+        };
+
+        const DB_ROOT = "dumplingMasterGuide";
+
+        let db = null;
+        let firebaseReady = false;
+        try {
+            if (FIREBASE_CONFIG.apiKey) {
+                if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+                db = firebase.database();
+                firebaseReady = true;
+            }
+        } catch (err) {
+            console.error("Firebase 初始化失敗：", err);
+        }
+
+        // ===== 工具函式 =====
+        function readLocal(key, fallback) {
+            try {
+                const s = localStorage.getItem(`dumpling-${key}`);
+                return s !== null ? JSON.parse(s) : fallback;
+            } catch { return fallback; }
+        }
+        function writeLocal(key, val) {
+            try { localStorage.setItem(`dumpling-${key}`, JSON.stringify(val)); } catch {}
+        }
+        function cleanForFirebase(val) {
+            return JSON.parse(JSON.stringify(val));
+        }
+
+        function useCloudState(key, defaultValue) {
+            const [value, setValue] = useState(() => readLocal(key, defaultValue));
+            const timerRef = useRef(null);
+            const isWritingRef = useRef(false);
+
+            useEffect(() => {
+                if (!firebaseReady || !db) return;
+                const ref = db.ref(`${DB_ROOT}/${key}`);
+                const onValue = (snap) => {
+                    if (isWritingRef.current) return;
+                    const remote = snap.val();
+                    if (remote !== null && remote !== undefined) {
+                        setValue(remote);
+                        writeLocal(key, remote);
+                    }
+                };
+                ref.on('value', onValue, console.error);
+                return () => ref.off('value', onValue);
+            }, [key]);
+
+            const setCloudValue = (updater) => {
+                setValue(prev => {
+                    const next = typeof updater === 'function' ? updater(prev) : updater;
+                    writeLocal(key, next);
+                    if (firebaseReady && db) {
+                        isWritingRef.current = true;
+                        if (timerRef.current) clearTimeout(timerRef.current);
+                        timerRef.current = setTimeout(() => {
+                            db.ref(`${DB_ROOT}/${key}`)
+                                .set(cleanForFirebase(next))
+                                .catch(console.error)
+                                .finally(() => setTimeout(() => { isWritingRef.current = false; }, 150));
+                        }, 300);
+                    }
+                    return next;
+                });
+            };
+            return [value, setCloudValue];
+        }
+
+        // =====================================================================
+        // ===== 資料區：手工水餃皮指南 =====
+        // =====================================================================
+        const WRAPPER_RULES = [
+            { title: "1. 麵粉選擇", std: "中筋麵粉（蛋白質 10%–11.5%）", desc: "兼具延展性與嚼勁，最適合水煮水餃。若偏愛極致 Q 彈咬勁，可用「中筋 85%＋高筋 15%」混合。" },
+            { title: "2. 含水量與水溫", std: "冷水（室溫水）約 48%–52%", desc: "水煮水餃務必用「冷水」和麵，麵筋完整耐煮不爛。每 300g 麵粉配 145–155g 水（麵團手感偏硬、不黏手）。" },
+            { title: "3. 加鹽強化麵筋", std: "麵粉重量的 0.7%–1%", desc: "每 300g 麵粉加入 2–3g 鹽（先溶於水中），可顯著增強麵筋韌性，桿皮不易斷裂、水煮不易破皮。" },
+            { title: "4. 二次醒麵法", std: "第一次 15 分＋第二次 30 分", desc: "揉成粗糙麵團後先蓋布醒 15 分鐘（水合作用），再揉 2 分鐘就會變光滑；光滑後再鬆弛 30 分鐘，桿皮才不會回縮。" },
+        ];
+
+        const WHITE_WRAPPER_STEPS = [
+            "階段一｜拌成棉絮狀：細鹽溶於冷水，中筋麵粉放盆中分 3 次淋入鹽水，用筷子畫圈拌至幾乎無乾粉、呈雪花棉絮狀。",
+            "階段二｜初步成團與第一次醒麵：下手按壓揉成偏硬、表面略粗糙的麵團（盆光手光即可）。蓋保鮮膜或微濕布，室溫醒 15–20 分鐘。",
+            "階段三｜揉至三光與第二次鬆弛：打開後輕揉 2–3 分鐘即變得光滑細緻。重新蓋好鬆弛 30–40 分鐘（天氣熱可冷藏鬆弛）。",
+            "階段四｜搓條、下劑子與按扁：搓成直徑約 2 公分長條，切約 10–11g 小劑子（切一刀轉一下麵條切口才圓），撒手粉搓圓，切口朝上掌根壓扁成 4 公分圓餅。",
+            "階段五｜手桿「中間厚、邊緣薄」：左手捏邊緣、右手細桿麵棍從邊緣往圓心推桿 1/3 拉回，左手逆時針轉 30 度，重複 6–8 次桿成直徑 8.5–9 公分圓皮。"
+        ];
+
+        const COLOR_WRAPPERS = [
+            { name: "翡翠綠", swatch: "#5F8D6B", ing: "菠菜葉（或青江菜）", type: "榨汁過濾", ratio: "菠菜汁 150g（菠菜葉 100g＋水 100g 打汁過濾）", tip: "滾水燙 15 秒去草酸並立刻冰鎮再打汁，防止煮熟氧化變暗黃。" },
+            { name: "陽光黃", swatch: "#E5B25D", ing: "去皮南瓜（栗子南瓜佳）", type: "蒸熟打泥", ratio: "熟南瓜泥 140g＋冷水 35–45g", tip: "切片蒸熟壓細泥放涼再用。成品柔軟甘甜，煮熟依然金黃亮麗。" },
+            { name: "暖橘紅", swatch: "#DE7C5A", ing: "紅蘿蔔", type: "榨汁／打泥", ratio: "【榨汁】150g 或【打泥】熟泥 120g＋水 50g", tip: "蒸熟加少量水打成極細泥最無生菜味，且不影響麵筋。" },
+            { name: "玫瑰紅／粉紅", swatch: "#D67A8E", ing: "紅肉火龍果或甜菜根", type: "榨汁過濾", ratio: "去籽紅龍果汁 150g 或甜菜根汁 150g", tip: "汁液加 3–5 滴白醋或檸檬汁幫助定色，水煮時間勿過長。" },
+            { name: "夢幻紫", swatch: "#8E739E", ing: "紫地瓜（紫薯）", type: "蒸熟打泥", ratio: "熟紫薯泥 110g＋冷水 75–85g", tip: "紫薯較乾，務必蒸透壓泥過篩並分次補水，煮熟紫色穩定優雅。" },
+            { name: "淡雅藍", swatch: "#6E92B5", ing: "乾燥蝶豆花", type: "浸泡取汁", ratio: "濃蝶豆花水 150g（乾燥花 15–20 朵泡熱水放涼）", tip: "泡出深藍過濾並徹底放涼再和麵。切勿加醋或檸檬，否則變紫。" },
+            { name: "墨玉黑", swatch: "#3F3D3C", ing: "食用竹炭粉或墨魚汁", type: "天然色粉", ratio: "竹炭粉 5–6g＋冷水 155g（或墨魚汁 15g＋水 140g）", tip: "竹炭粉先與麵粉乾拌均勻再加水；包鮮蝦或花枝極具高級感。" },
+            { name: "暖金橘／磚紅", swatch: "#C86D51", ing: "薑黃粉或天然紅麴粉", type: "天然色粉", ratio: "薑黃粉 3–4g＋水 150g（或紅麴粉 8–10g＋水 155g）", tip: "先過篩與麵粉混勻。薑黃勿過多以免微苦；紅麴煮熟呈喜氣粉紅。" },
+        ];
+
+        const CABBAGE_STEPS = [
+            "準備雙色麵團：白色麵團 200g ＋ 菠菜綠色麵團 120g（約 5：3），完成二次醒麵至光滑鬆弛。",
+            "白麵搓圓柱、綠麵桿長片：白麵搓成直徑 2 公分長條；綠麵桿成同長度、寬度能包覆一圈的 0.3 公分長方薄片。",
+            "沾水緊密包捲：綠麵刷極薄清水，放上白圓柱緊密捲起捏緊接口，在桌上輕滾搓實排氣。",
+            "切劑子與桿漸層圓皮：切成約 11g 劑子（外綠內白同心圓），切面朝上按扁轉圈桿開。",
+            "包出白菜皺褶：放餡對折後，在綠色外緣捏出細密波浪皺褶即可。"
+        ];
+
+        const WRAPPER_QA = [
+            { q: "桿皮時麵皮一直回縮，桿不開？", a: "醒麵時間不足、麵筋緊繃。立刻停手蓋保鮮膜再靜置 15–20 分鐘即可輕鬆桿開。" },
+            { q: "水餃皮疊在一起全部黏住？", a: "含水量太高或手粉不夠。手粉改用「玉米粉」或「太白粉」防沾效果更好，疊放勿超過 5 張。" },
+            { q: "下鍋水煮後容易破皮或軟爛？", a: "每 300g 粉務必加 2g 鹽；桿皮只桿外圈 1/3 保持中心略厚；水滾下鍋立刻用勺背輕推鍋底。" },
+            { q: "彩色水餃皮煮完顏色變淡發灰？", a: "菠菜先汆燙冰鎮、紅龍果/甜菜根加 3–5 滴白醋護色；水滾加點鹽、現包煮 5–6 分鐘即熟。" },
+        ];
+
+        // =====================================================================
+        // ===== 資料區：17 道特色水餃內餡 =====
+        // =====================================================================
+        const FILLING_CATEGORIES = [
+            { id: "all", label: "全部 17 道" },
+            { id: "classic", label: "經典家常" },
+            { id: "taiwan", label: "台式醬香" },
+            { id: "seafood", label: "海味鮮甜" },
+            { id: "creative", label: "創意雞肉・蔬食" },
+            { id: "spicy", label: "甘醇微辣" },
+        ];
+
+        const RECIPES = [
+            {
+                id: "r01", num: "01", cat: "classic", name: "脆甜高麗菜鮮肉", tag: "國民必吃・清甜多汁", yield: "約 45–50 顆",
+                ingredients: ["豬絞肉（肥瘦 3:7）300g", "高麗菜 350g（切細碎）", "青蔥 40g（切蔥花）", "嫩薑 15g（切細末）", "蔥薑水（或冷開水）50ml"],
+                seasonings: ["醬油 1.5 大匙", "蠔油 1 大匙", "米酒 1 大匙", "鹽 1/2 小匙（另有 1 小匙抓醃高麗菜用）", "二砂糖 1/2 小匙", "香油 1.5 大匙"],
+                steps: [
+                    "高麗菜切細碎加 1 小匙鹽拌勻靜置 10 分鐘，用力擠乾多餘水分備用。",
+                    "豬絞肉加醬油、蠔油、米酒、鹽與糖，同方向攪拌至微有黏性。",
+                    "分 3 次加入蔥薑水，每次攪拌至水分完全吸收、呈現拉絲起膠狀。",
+                    "放入薑末、蔥花與擠乾的高麗菜碎，淋香油拌勻，冷藏 30 分鐘即可包製。"
+                ],
+                tip: "選用高山高麗菜甜度最高；想保留更脆口感，切約 0.3 公分小丁即可，不必剁成泥。"
+            },
+            {
+                id: "r02", num: "02", cat: "classic", name: "濃香韭菜鮮肉", tag: "經典台味・香氣撲鼻", yield: "約 45 顆",
+                ingredients: ["豬絞肉（肥瘦 3:7）300g", "新鮮韭菜 250g（洗淨徹底瀝乾）", "嫩薑 10g（磨泥或切細末）", "雞高湯（或冷開水）45ml"],
+                seasonings: ["醬油 1.5 大匙", "蠔油 1 大匙", "米酒 1 大匙", "鹽 1/2 小匙", "糖 1/2 小匙", "香油 2 大匙（1 大匙油封韭菜、1 大匙拌肉）"],
+                steps: [
+                    "韭菜洗淨務必完全擦乾晾乾，切 0.3 公分細末，先淋 1 大匙香油拌勻「油封」。",
+                    "豬絞肉加薑泥、醬油、蠔油、米酒、鹽與糖，同方向攪拌均勻。",
+                    "分次加入高湯打水至肉餡吸收並產生黏性，再拌入剩下的 1 大匙香油。",
+                    "包水餃前再將油封好的韭菜倒入肉餡輕輕拌勻，保持翠綠與鮮味。"
+                ],
+                tip: "韭菜千萬不要提早加鹽，先用香油裹住韭菜是保持翠綠多汁的關鍵。"
+            },
+            {
+                id: "r03", num: "03", cat: "classic", name: "頂級韭黃鮮蝦", tag: "鮮嫩奢華・彈牙爆汁", yield: "約 40–45 顆",
+                ingredients: ["豬絞肉（肥瘦 3:7）250g", "去殼去腸泥鮮蝦仁 200g", "韭黃 180g（洗淨擦乾切細段）", "薑水 40ml", "蛋白 半顆（醃蝦仁用）"],
+                seasonings: ["蠔油 1 大匙", "薄鹽醬油 1 大匙", "米酒 1 大匙", "鹽 1/2 小匙", "糖 1/2 小匙", "香油 1.5 大匙、太白粉 1 小匙"],
+                steps: [
+                    "一半蝦仁切大丁、另一半拍扁剁成蝦泥；加蛋白、少許米酒與太白粉抓醃備用。",
+                    "韭黃切細後先拌入 1 大匙香油油封備用。",
+                    "豬絞肉加調味料與薑水打水至起膠，接著加入蝦泥同方向攪打上勁。",
+                    "最後拌入蝦仁丁、韭黃與剩餘香油，冷藏 20 分鐘即可包製。"
+                ],
+                tip: "「一半蝦泥＋一半蝦丁」讓每口都有濃郁蝦鮮又能咬到 Q 彈蝦肉；也可每顆包入整尾小鮮蝦。"
+            },
+            {
+                id: "r04", num: "04", cat: "classic", name: "爆漿玉米起司鮮肉", tag: "親子最愛・奶香濃郁", yield: "約 45 顆",
+                ingredients: ["豬絞肉（肥瘦 2:8）300g", "甜玉米粒（瀝乾）150g", "雙色披薩起司絲（或切達丁）80g", "洋蔥 60g（切細末）", "牛奶（或冷開水）40ml"],
+                seasonings: ["鹽 3/4 小匙", "醬油 1 小匙", "味醂（或糖）1 小匙", "無鹽奶油（融化）或橄欖油 1 大匙", "義式綜合香料 1/2 小匙（可省）"],
+                steps: [
+                    "洋蔥切細末，用少許油中小火炒至透明微甜後放涼。",
+                    "豬絞肉加鹽、醬油、味醂，分次加入牛奶攪拌至肉餡黏稠滑順。",
+                    "倒入放涼洋蔥、瀝乾玉米粒、起司絲與油脂輕輕拌勻。",
+                    "包製時邊緣確實捏緊，避免煮的時候起司融化流出。"
+                ],
+                tip: "加入牛奶代替清水打水，吃起來像西式玉米濃湯般香甜柔嫩。"
+            },
+            {
+                id: "r05", num: "05", cat: "taiwan", name: "塔香九層塔鮮肉", tag: "台式熱炒感・香氣迷人", yield: "約 45 顆",
+                ingredients: ["豬絞肉（肥瘦 3:7）300g", "新鮮九層塔葉 60g（擦乾切細碎）", "高麗菜 150g（切碎擠乾）", "紅蔥頭（或油蔥酥）2 大匙", "蔥薑水 45ml"],
+                seasonings: ["醬油膏（或蔭油膏）1.5 大匙", "醬油 1 大匙", "米酒 1 大匙", "冰糖粉（或二砂糖）1 小匙", "香油 1.5 大匙"],
+                steps: [
+                    "九層塔取嫩葉嫩梗，洗淨擦乾切細末，先拌入 1 大匙香油鎖香。",
+                    "豬絞肉加醬油膏、醬油、米酒與糖，分次倒入蔥薑水打水至起膠。",
+                    "拌入油蔥酥、擠乾的高麗菜碎與九層塔末，淋剩餘香油混勻。",
+                    "冷藏靜置 30 分鐘讓塔香與醬香滲入肉餡。"
+                ],
+                tip: "蔭油膏搭配油蔥酥能營造出類似三杯或鹽酥雞般的台式甘醇香氣，完全不辣卻超涮嘴。"
+            },
+            {
+                id: "r06", num: "06", cat: "taiwan", name: "客家梅干菜鮮肉", tag: "甘醇醬香・不辣重口味首選", yield: "約 45 顆",
+                ingredients: ["豬絞肉（肥瘦 3:7）350g", "客家梅干菜（乾）60g", "蒜末 15g、薑末 10g", "青蔥 30g（切蔥花）", "高湯（或水）50ml"],
+                seasonings: ["醬油 1 大匙", "蠔油 1 大匙", "米酒 1.5 大匙", "二砂糖 1.5 小匙", "香油 1.5 大匙"],
+                steps: [
+                    "梅干菜泡水 20 分鐘反覆搓洗去沙，擠乾後切極細末。",
+                    "熱鍋下 1 大匙油，小火炒香蒜末、薑末與梅干菜，加 1 小匙糖與半大匙米酒炒香，起鍋徹底放涼。",
+                    "豬絞肉加醬油、蠔油、剩餘米酒與糖，分次打入高湯至起膠。",
+                    "倒入放涼的梅干菜與蔥花，淋香油拌勻即可。"
+                ],
+                tip: "梅干菜一定要先炒香放涼再入餡，香氣會提升數倍，鹹香回甘超迷人。"
+            },
+            {
+                id: "r07", num: "07", cat: "taiwan", name: "香菇脆荸薺鮮肉", tag: "宴客名點・爽脆甘甜", yield: "約 45 顆",
+                ingredients: ["豬絞肉（肥瘦 3:7）300g", "乾香菇 6 朵（泡發切丁，留香菇水）", "去皮新鮮荸薺 120g（切小丁）", "青蔥 30g、薑末 10g", "香菇水 50ml"],
+                seasonings: ["醬油 1.5 大匙", "蠔油 1 大匙", "米酒 1 大匙", "鹽 1/2 小匙", "糖 1/2 小匙", "香油 1.5 大匙"],
+                steps: [
+                    "乾香菇溫水泡軟擠乾切細丁（保留過濾香菇水 50ml）；荸薺拍裂切 0.4 公分小丁。",
+                    "可用 1 小匙油將香菇丁略炒 1 分鐘逼出香氣後放涼。",
+                    "豬絞肉加調味料，分 3 次加入「香菇水」攪打至完全吸收起膠。",
+                    "拌入香菇丁、荸薺丁、蔥薑與香油，冷藏 30 分鐘即可。"
+                ],
+                tip: "用泡香菇的水直接打水鮮味翻倍；荸薺加熱後依然清甜爽脆，完美解膩。"
+            },
+            {
+                id: "r08", num: "08", cat: "taiwan", name: "酸白菜五花鮮肉", tag: "眷村風味・微酸開胃", yield: "約 45 顆",
+                ingredients: ["豬絞肉（建議肥瘦 3.5:6.5）300g", "東北酸白菜 250g", "青蔥 30g（切蔥花）", "嫩薑 15g（切細末）", "高湯（或水）40ml"],
+                seasonings: ["醬油 1 大匙", "米酒 1 大匙", "鹽 1/4 小匙（視酸白菜鹹度調整）", "糖 1 小匙", "香油 2 大匙"],
+                steps: [
+                    "酸白菜清水略沖一次（太酸可泡水 5 分鐘），切極細碎後用力擠乾水分。",
+                    "豬絞肉加醬油、米酒、鹽、糖與薑末，分次加高湯打水至發黏。",
+                    "擠乾的酸白菜先拌 1 大匙香油中和酸澀並鎖水，再與蔥花倒入肉餡拌勻。",
+                    "淋剩餘香油拌勻，靜置 20 分鐘即可包製。"
+                ],
+                tip: "酸白菜適合搭油脂稍豐富的五花肉，自然發酵的微酸免沾醬就非常開胃！"
+            },
+            {
+                id: "r09", num: "09", cat: "seafood", name: "干貝絲瓜鮮肉", tag: "湯包級爆汁・清甜海味", yield: "約 40–45 顆",
+                ingredients: ["豬絞肉（肥瘦 2:8）280g", "絲瓜（去皮去籽取翠綠果肉）250g", "乾干貝 4 顆（約 25g）", "薑末 10g", "干貝蒸汁＋水 45ml"],
+                seasonings: ["鹽 3/4 小匙", "米酒 1 大匙（蒸干貝用）", "薄鹽醬油 1 小匙", "糖 1/2 小匙", "香油 1.5 大匙"],
+                steps: [
+                    "乾干貝洗淨加米酒與 50ml 水泡 30 分鐘，電鍋外鍋半杯水蒸熟，放涼壓細絲並留高湯。",
+                    "絲瓜削皮刮除中間海綿籽囊，翠綠脆肉切 0.4 公分小丁，加少許鹽抓醃 5 分鐘輕擠水分。",
+                    "豬絞肉加調味料與薑末，分次打入干貝高湯至起膠，加干貝絲拌勻。",
+                    "最後拌入絲瓜丁與香油，建議調好後盡快包完。"
+                ],
+                tip: "絲瓜去籽只留外層脆肉才不會糊爛；干貝高湯打進肉裡，咬開就像絲瓜小籠湯包！"
+            },
+            {
+                id: "r10", num: "10", cat: "seafood", name: "鮮蝦花枝芹菜", tag: "純海味彈牙・清香爽口", yield: "約 35–40 顆",
+                ingredients: ["純花枝漿（或自打花枝泥）250g", "鮮蝦仁 150g（切大丁）", "豬背脂丁（或豬絞肉）80g（全海鮮可省）", "芹菜梗 60g（切細丁）", "紅蘿蔔細末 20g"],
+                seasonings: ["鹽 1/2 小匙（若花枝漿已有鹹度減半）", "米酒 1 大匙", "糖 1/2 小匙", "蛋白 半顆", "香油 1 大匙"],
+                steps: [
+                    "鮮蝦仁去腸泥擦乾切丁，用少許米酒與蛋白抓勻；芹菜梗切極細丁備用。",
+                    "花枝漿、豬絞肉（若有加）與調味料同方向攪拌至均勻有彈性。",
+                    "倒入蝦仁丁、芹菜丁、紅蘿蔔末與香油拌勻即可包製。"
+                ],
+                tip: "像澎湖花枝丸遇上鮮蝦餃，煎成冰花煎餃也超級美味！"
+            },
+            {
+                id: "r11", num: "11", cat: "seafood", name: "櫻花蝦胡瓜（蒲瓜）鮮肉", tag: "古早海陸鮮・清甜細嫩", yield: "約 45 顆",
+                ingredients: ["豬絞肉（肥瘦 3:7）300g", "胡瓜（蒲瓜）350g（去皮籽刨絲切碎）", "東港乾燥櫻花蝦 25g", "青蔥 30g、薑末 10g", "冷開水 35ml"],
+                seasonings: ["鹽 1/2 小匙（另有 1 小匙抓醃胡瓜用）", "醬油 1 大匙", "蠔油 1 大匙", "米酒 1 大匙", "香油 1.5 大匙"],
+                steps: [
+                    "胡瓜刨絲切短，加 1 小匙鹽靜置 10 分鐘，用力擠乾水分備用。",
+                    "小火加 1 小匙油將櫻花蝦煸炒至酥香（約 1 分鐘），放涼略切碎。",
+                    "豬絞肉加調味料與水打水至起膠，拌入薑末、蔥花、胡瓜與櫻花蝦。",
+                    "淋香油拌勻，冷藏 20 分鐘即可。"
+                ],
+                tip: "櫻花蝦煸炒時火候一定要小避免焦苦，與夏季清甜胡瓜是絕配。"
+            },
+            {
+                id: "r12", num: "12", cat: "seafood", name: "吻仔魚翡翠（菠菜）鮮肉", tag: "營養滿分・鮮嫩補鈣", yield: "約 40–45 顆",
+                ingredients: ["豬絞肉（肥瘦 2:8）280g", "熟吻仔魚 80g（略沖洗瀝乾）", "菠菜（或青江菜）250g", "薑末 10g", "高湯（或水）45ml"],
+                seasonings: ["鹽 1/2 小匙（視吻仔魚鹹度微調）", "薄鹽醬油 1 大匙", "米酒 1 大匙", "糖 1/2 小匙", "香油 1.5 大匙"],
+                steps: [
+                    "菠菜滾水燙 30 秒去草酸，立刻泡冰水保翠綠，擠乾水分切細末。",
+                    "熱鍋少油將薑末與吻仔魚小火炒香去腥後放涼。",
+                    "豬絞肉加調味料與高湯攪打至起膠黏稠。",
+                    "拌入菠菜末、吻仔魚與香油均勻混合即可。"
+                ],
+                tip: "特別受長輩與小朋友喜愛！吻仔魚先用薑末煸香能徹底去腥並釋放海味。"
+            },
+            {
+                id: "r13", num: "13", cat: "creative", name: "日式紫蘇梅雞肉", tag: "清爽解膩・酸甜雅致", yield: "約 40 顆",
+                ingredients: ["帶皮去骨雞腿絞肉 320g", "新鮮青紫蘇葉 12–15 片（切細末）", "甘甜日式醃梅或脆梅 3–4 顆（去籽切末）", "高麗菜 120g（切碎擠乾）", "昆布高湯（或水）40ml"],
+                seasonings: ["日式醬油（或薄鹽醬油）1 大匙", "味醂 1 大匙", "清酒（或米酒）1 大匙", "鹽 1/4 小匙", "香油 1 大匙"],
+                steps: [
+                    "帶皮雞腿絞肉加醬油、味醂、清酒與鹽，分次打入高湯攪拌至起膠。",
+                    "紫蘇葉擦乾切細末；梅子去籽剁成細碎梅肉。",
+                    "將紫蘇末、梅肉、擠乾的高麗菜碎與香油拌入雞肉餡中即可。"
+                ],
+                tip: "完全不油膩，非常適合夏天或不想吃豬肉的時候，搭配和風柚子醋更絕！"
+            },
+            {
+                id: "r14", num: "14", cat: "creative", name: "法式奶油蘑菇雞肉", tag: "異國創意・濃郁奶香", yield: "約 40 顆",
+                ingredients: ["去骨雞腿絞肉 300g", "新鮮白洋菇（或褐蘑菇）150g（切小丁）", "洋蔥 80g（切細末）", "無鹽奶油 20g", "鮮奶（或鮮奶油）40ml"],
+                seasonings: ["鹽 3/4 小匙", "帕瑪森起司粉 2 大匙", "蒜末 1 小匙", "乾燥百里香（或義式香料）1/2 小匙", "糖 1/2 小匙"],
+                steps: [
+                    "融化無鹽奶油，中火炒香蒜末與洋蔥至金黃焦糖化，下洋菇丁炒至水分收乾後徹底放涼。",
+                    "雞腿絞肉加鹽、糖與鮮奶，同方向攪拌至滑順起膠。",
+                    "拌入放涼的奶油洋菇、帕瑪森起司粉與香料，冷藏 30 分鐘讓奶油略凝固更好包。"
+                ],
+                tip: "洋菇一定要炒到水分收乾微上色，吃起來宛如法式白醬燉雞！"
+            },
+            {
+                id: "r15", num: "15", cat: "creative", name: "照燒杏鮑菇鮮肉", tag: "Q彈多汁・日式甘甜醬香", yield: "約 45 顆",
+                ingredients: ["豬絞肉（肥瘦 3:7）300g", "杏鮑菇 200g（切 0.4 公分小丁）", "洋蔥 60g（切細末）", "青蔥 30g（切蔥花）", "水 40ml"],
+                seasonings: ["日式醬油 2 大匙", "味醂 1.5 大匙", "米酒 1 大匙", "砂糖 1 小匙", "香油 1 大匙"],
+                steps: [
+                    "乾煸杏鮑菇丁至微金黃收乾，下洋蔥炒軟，淋「1 大匙醬油＋1 大匙味醂」快速翻炒收汁放涼。",
+                    "豬絞肉加剩餘醬油、味醂、米酒與糖，分次打入清水至起膠。",
+                    "倒入放涼的照燒杏鮑菇、蔥花與香油拌勻即可。"
+                ],
+                tip: "杏鮑菇先乾煸再裹照燒醬，吃起來像干貝與肉塊般 Q 彈多汁。"
+            },
+            {
+                id: "r16", num: "16", cat: "creative", name: "五彩鮮蔬冬粉（全素可食）", tag: "蔬食首選・爽脆飽滿", yield: "約 45–50 顆",
+                ingredients: ["高麗菜 300g（切碎抓鹽擠乾）", "五香豆干 2 片（約 100g，切細丁）", "乾香菇 5 朵（泡軟切細丁）", "新鮮黑木耳 60g（切細碎）", "紅蘿蔔 50g（切極細末）", "冬粉 1 把（泡軟切 1 公分小段）"],
+                seasonings: ["香菇素蠔油 2 大匙", "醬油 1 大匙", "鹽 1/2 小匙", "糖 1 小匙", "香油 2.5 大匙"],
+                steps: [
+                    "熱鍋下 1.5 大匙油，依序炒香香菇、豆干、紅蘿蔔與黑木耳，加素蠔油與醬油炒香，拌入冬粉段吸乾醬汁放涼。",
+                    "高麗菜切碎加 1 小匙鹽靜置 10 分鐘後用力擠乾水分。",
+                    "放涼炒料與高麗菜混合，淋香油與少許鹽糖微調鹹度即可。"
+                ],
+                tip: "冬粉能吸收多餘湯汁不讓餃皮變濕破皮；蛋奶素還可加 2 顆炒散嫩蛋碎！"
+            },
+            {
+                id: "r17", num: "17", cat: "spicy", name: "甘醇剝皮辣椒鮮肉", tag: "人氣招牌・脆甜微辣回甘", yield: "約 45–50 顆",
+                ingredients: ["豬絞肉（肥瘦 3:7）300g", "市售剝皮辣椒條 80–100g（切 0.4 公分小丁）", "剝皮辣椒罐內醬汁 3–4 大匙（約 45–60ml，取代打水）", "高麗菜 150g（切碎抓鹽擠乾）", "青蔥 35g、嫩薑 10g"],
+                seasonings: ["蠔油（或醬油膏）1 大匙", "薄鹽醬油 1/2 大匙", "米酒 1 大匙", "二砂糖 1/2 小匙（視品牌可省）", "香油 1.5 大匙"],
+                steps: [
+                    "高麗菜加半小匙鹽抓醃 10 分鐘擠乾；剝皮辣椒切 0.4 公分小丁（怕辣可去籽）。",
+                    "豬絞肉加蠔油、醬油、米酒與糖，同方向攪拌至微有黏性。",
+                    "將「剝皮辣椒醬汁」分 3 次倒入絞肉打水，攪拌至完全吸收起膠。",
+                    "加入剝皮辣椒丁、高麗菜碎、薑末與蔥花，淋香油拌勻冷藏 30 分鐘即可。"
+                ],
+                tip: "想吃幾乎不辣版本，辣椒丁減至 60g、打水改用「2 大匙醬汁＋2 大匙冷開水」即可，免沾醬就超夠味！"
+            },
+        ];
+
+        // =====================================================================
+        // ===== 元件區 =====
+        // =====================================================================
+        const SyncBadge = () => {
+            const [connected, setConnected] = useState(false);
+            useEffect(() => {
+                if (!firebaseReady || !db) return;
+                const ref = db.ref(".info/connected");
+                const onConn = (s) => setConnected(s.val() === true);
+                ref.on("value", onConn);
+                return () => ref.off("value", onConn);
+            }, []);
+            return (
+                <span className={`text-xs font-bold px-3 py-1 rounded-full ${connected ? "bg-[#E5EFE8] text-[#4C6E58]" : "bg-[#EFEAE4] text-[#8C7D70]"}`}>
+                    {connected ? "🟢 雲端即時同步中" : "⚪ 單機／連線中"}
+                </span>
+            );
+        };
+
+        const CheckBox = ({ checked, onClick }) => (
+            <button
+                onClick={onClick}
+                className={`mt-0.5 flex-shrink-0 w-5 h-5 rounded-md border-2 flex items-center justify-center transition-colors ${checked ? "bg-[#7E9A87] border-[#7E9A87] text-white" : "border-[#CBBDB0] bg-white hover:border-[#7E9A87]"}`}
+            >
+                {checked && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>}
+            </button>
+        );
+
+        // ===== 分頁 1：手工水餃皮 =====
+        const WrapperTab = ({ checkedMap, toggleCheck }) => {
+            const [scale, setScale] = useState(1);
+
+            return (
+                <div className="space-y-6">
+                    {/* 4 大核心法則 */}
+                    <section className="p-6 rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] shadow-sm space-y-4">
+                        <h2 className="text-xl font-bold text-[#4A3E36] flex items-center gap-2">🌾 一、手工水餃皮成功的 4 個核心法則</h2>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {WRAPPER_RULES.map((r, i) => (
+                                <div key={i} className="p-4 rounded-2xl bg-[#FAF6F0] border border-[#EFE6DA]">
+                                    <div className="font-bold text-[#4A3E36]">{r.title}</div>
+                                    <div className="inline-block my-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#F5E3DE] text-[#B05C4A]">{r.std}</div>
+                                    <p className="text-sm text-[#6E6056] leading-relaxed">{r.desc}</p>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="p-4 rounded-2xl bg-[#F7ECDA]/70 border border-[#EBD6B3] text-sm text-[#6B5432] space-y-1">
+                            <div className="font-bold">💡 水煮水餃 vs. 煎餃／蒸餃的水溫差異</div>
+                            <div>• <strong>水煮水餃（冷水面）</strong>：使用常溫冷水，口感最 Q 彈有勁，適合滾水煮熟。</div>
+                            <div>• <strong>煎餃／蒸餃（半燙麵）</strong>：先用 50% 的 80°C 熱水拌成絮狀，再加 50% 冷水揉成團，放涼也不會變硬。</div>
+                        </div>
+                    </section>
+
+                    {/* 經典原味白皮 + 份量換算 */}
+                    <section className="p-6 rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] shadow-sm space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <h2 className="text-xl font-bold text-[#4A3E36]">🥟 二、經典原味白色水餃皮</h2>
+                            <div className="flex items-center gap-1.5 bg-[#FAF6F0] p-1 rounded-full border border-[#E9DFD3] text-xs font-bold">
+                                <span className="px-2 text-[#7D6E63]">份量換算：</span>
+                                {[1, 2, 3].map(m => (
+                                    <button key={m} onClick={() => setScale(m)} className={`px-3 py-1 rounded-full transition-all ${scale === m ? "bg-[#D48472] text-white shadow-sm" : "text-[#7D6E63] hover:bg-white"}`}>
+                                        {m}x（約 {m * 42}–{m * 45} 張）
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-3 text-center">
+                            <div className="p-3 rounded-2xl bg-[#FAF6F0]">
+                                <div className="text-xs text-[#7D6E63]">中筋麵粉</div>
+                                <div className="text-xl font-extrabold text-[#4A3E36]">{300 * scale} g</div>
+                            </div>
+                            <div className="p-3 rounded-2xl bg-[#FAF6F0]">
+                                <div className="text-xs text-[#7D6E63]">常溫冷水（預留微調）</div>
+                                <div className="text-xl font-extrabold text-[#4A3E36]">{150 * scale} g</div>
+                            </div>
+                            <div className="p-3 rounded-2xl bg-[#FAF6F0]">
+                                <div className="text-xs text-[#7D6E63]">細鹽</div>
+                                <div className="text-xl font-extrabold text-[#4A3E36]">{2 * scale} g</div>
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <div className="text-sm font-bold text-[#7D6E63]">製作 5 大階段（可邊做邊打勾）</div>
+                            {WHITE_WRAPPER_STEPS.map((step, idx) => {
+                                const k = `white-step-${idx}`;
+                                const done = !!checkedMap[k];
+                                return (
+                                    <div key={k} onClick={() => toggleCheck(k)} className={`flex items-start gap-3 p-3 rounded-2xl border cursor-pointer transition-all ${done ? "bg-[#E5EFE8]/60 border-[#C6DBC9] opacity-75" : "bg-[#FAF6F0]/70 border-[#EFE6DA] hover:bg-[#FAF6F0]"}`}>
+                                        <CheckBox checked={done} onClick={(e) => { e.stopPropagation(); toggleCheck(k); }} />
+                                        <span className={`text-sm leading-relaxed ${done ? "line-through text-[#7D6E63]" : "text-[#4A3E36]"}`}>{step}</span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+
+                    {/* 8 大天然蔬果彩色皮 */}
+                    <section className="p-6 rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] shadow-sm space-y-4">
+                        <div>
+                            <h2 className="text-xl font-bold text-[#4A3E36]">🎨 三、8 大天然蔬果彩色水餃皮</h2>
+                            <p className="text-xs text-[#7D6E63] mt-1">皆以「中筋麵粉 300g ＋ 鹽 2g」為基準（約 42–45 張）</p>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {COLOR_WRAPPERS.map((c, i) => (
+                                <div key={i} className="p-4 rounded-2xl bg-[#FAF6F0] border border-[#EFE6DA] space-y-1.5">
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex items-center gap-2 font-bold text-[#4A3E36]">
+                                            <span className="w-4 h-4 rounded-full shadow-inner border border-black/10" style={{ backgroundColor: c.swatch }}></span>
+                                            {c.name}
+                                        </div>
+                                        <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-white text-[#7D6E63] border border-[#E9DFD3]">{c.type}</span>
+                                    </div>
+                                    <div className="text-xs font-bold text-[#B05C4A]">食材：{c.ing}</div>
+                                    <div className="text-xs text-[#4A3E36] bg-white/80 px-2.5 py-1.5 rounded-xl">比例：{c.ratio}</div>
+                                    <p className="text-xs text-[#6E6056] leading-relaxed">💡 {c.tip}</p>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+
+                    {/* 雙色翡翠白菜皮 */}
+                    <section className="p-6 rounded-3xl bg-[#E5EFE8]/50 border border-[#C6DBC9] shadow-sm space-y-3">
+                        <h2 className="text-xl font-bold text-[#3D5946]">🥬 四、進階創意：雙色「翡翠白菜」水餃皮</h2>
+                        <div className="space-y-2">
+                            {CABBAGE_STEPS.map((s, i) => (
+                                <div key={i} className="flex gap-2.5 text-sm text-[#4A3E36] bg-white/80 p-3 rounded-2xl">
+                                    <span className="flex-shrink-0 w-6 h-6 rounded-full bg-[#7E9A87] text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
+                                    <span>{s}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+
+                    {/* Q&A 與保存 */}
+                    <section className="p-6 rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] shadow-sm space-y-4">
+                        <h2 className="text-xl font-bold text-[#4A3E36]">❄️ 五、常見失敗 Q&A 與保存方式</h2>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {WRAPPER_QA.map((item, i) => (
+                                <div key={i} className="p-4 rounded-2xl bg-[#FAF6F0] space-y-1">
+                                    <div className="text-sm font-bold text-[#B05C4A]">Q：{item.q}</div>
+                                    <div className="text-xs text-[#5E5249] leading-relaxed">A：{item.a}</div>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="p-4 rounded-2xl bg-[#F5E3DE]/50 text-xs text-[#5E5249] space-y-1 leading-relaxed">
+                            <div>• <strong>短期冷藏（1–2 天）</strong>：兩面拍薄玉米粉，每 10 張一疊保鮮膜緊包入夾鏈袋，用前室溫回溫 5 分鐘。</div>
+                            <div>• <strong>冷凍保存（1 個月）</strong>：分小疊密封冷凍，退冰時勿拆保鮮膜，移至冷藏緩慢退冰防凝水沾黏。</div>
+                            <div>• <strong>零浪費點心</strong>：剩餘餃皮切條可煮手工拉麵，或刷油撒蔥花椒鹽煎成酥脆蔥油薄餅！</div>
+                        </div>
+                    </section>
+                </div>
+            );
+        };
+
+        // ===== 分頁 2：17 道特色水餃內餡 =====
+        const FillingsTab = ({ checkedMap, toggleCheck, favorites, toggleFav, notes, updateNote, locked }) => {
+            const [cat, setCat] = useState("all");
+            const [query, setQuery] = useState("");
+            const [openId, setOpenId] = useState("r01");
+
+            const filtered = RECIPES.filter(r => {
+                if (cat !== "all" && r.cat !== cat) return false;
+                if (query.trim()) {
+                    const q = query.trim().toLowerCase();
+                    const text = `${r.name} ${r.tag} ${r.ingredients.join(" ")} ${r.seasonings.join(" ")}`.toLowerCase();
+                    return text.includes(q);
+                }
+                return true;
+            });
+
+            return (
+                <div className="space-y-5">
+                    {/* 4 個爆汁黃金法則 */}
+                    <div className="p-5 rounded-3xl bg-[#F7ECDA]/60 border border-[#EBD6B3] space-y-2">
+                        <div className="font-bold text-[#6B5432] text-sm">★ 做出爆汁水餃的 4 個萬用黃金法則</div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#6E5A3C]">
+                            <div>1. <strong>肥瘦 3:7</strong>：選梅花肉或前腿肉，中粗或細絞兩次最吸汁。</div>
+                            <div>2. <strong>打水鎖汁</strong>：每 300g 絞肉分 3 次加 45–60ml 蔥薑水／高湯攪拌起膠。</div>
+                            <div>3. <strong>蔬菜防出水</strong>：高麗菜／瓜類先抓鹽擠乾，或拌香油「油封鎖水」。</div>
+                            <div>4. <strong>冷藏 30 分鐘</strong>：拌勻淋香油冷藏讓油脂凝固，更好包不漏汁。</div>
+                        </div>
+                    </div>
+
+                    {/* 搜尋與分類列 */}
+                    <div className="p-4 rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] space-y-3 shadow-sm">
+                        <input
+                            type="text"
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                            placeholder="🔍 搜尋口味或食材（例如：高麗菜、鮮蝦、雞肉、素食、剝皮辣椒…）"
+                            className="w-full px-4 py-2.5 rounded-2xl bg-[#FAF6F0] border border-[#E9DFD3] focus:border-[#D48472] outline-none text-sm text-[#4A3E36] placeholder-[#A89A8E]"
+                        />
+                        <div className="flex gap-1.5 overflow-x-auto pb-1 warm-scrollbar">
+                            {FILLING_CATEGORIES.map(c => (
+                                <button
+                                    key={c.id}
+                                    onClick={() => setCat(c.id)}
+                                    className={`flex-shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${cat === c.id ? "bg-[#D48472] text-white shadow-sm" : "bg-[#FAF6F0] text-[#7D6E63] hover:bg-[#F5E3DE]"}`}
+                                >
+                                    {c.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* 食譜卡片清單 */}
+                    <div className="space-y-3">
+                        {filtered.length === 0 && (
+                            <div className="text-center py-10 text-sm text-[#8C7D70] bg-[#FFFDF9] rounded-3xl border border-[#E9DFD3]">
+                                找不到符合「{query}」的水餃口味 🥟
+                            </div>
+                        )}
+                        {filtered.map(r => {
+                            const isOpen = openId === r.id;
+                            const isFav = !!favorites[r.id];
+                            const allIngs = [...r.ingredients, ...r.seasonings];
+                            const doneCount = allIngs.filter((_, i) => checkedMap[`${r.id}-ing-${i}`]).length;
+
+                            return (
+                                <div key={r.id} className="rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] shadow-sm overflow-hidden transition-all">
+                                    {/* 卡片標題列 */}
+                                    <div
+                                        onClick={() => setOpenId(isOpen ? null : r.id)}
+                                        className="p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#FAF6F0]/60 transition-colors"
+                                    >
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <span className="flex-shrink-0 w-9 h-9 rounded-2xl bg-[#F5E3DE] text-[#B05C4A] font-extrabold text-sm flex items-center justify-center">
+                                                {r.num}
+                                            </span>
+                                            <div className="min-w-0">
+                                                <div className="font-bold text-[#4A3E36] text-base sm:text-lg truncate flex items-center gap-2">
+                                                    {r.name}
+                                                    {r.cat === "spicy" && <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#F5E3DE] text-[#B05C4A]">微辣可調</span>}
+                                                </div>
+                                                <div className="text-xs text-[#8C7D70] truncate">{r.tag} · {r.yield}</div>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex items-center gap-2 flex-shrink-0">
+                                            {doneCount > 0 && (
+                                                <span className="hidden sm:inline-block text-xs font-bold px-2.5 py-1 rounded-full bg-[#E5EFE8] text-[#4C6E58]">
+                                                    已備 {doneCount}/{allIngs.length}
+                                                </span>
+                                            )}
+                                            <button
+                                                onClick={(e) => { e.stopPropagation(); toggleFav(r.id); }}
+                                                title="標記想做／收藏"
+                                                className={`px-2.5 py-1 rounded-full text-xs font-bold transition-colors ${isFav ? "bg-[#F7ECDA] text-[#B57B28]" : "bg-[#FAF6F0] text-[#A89A8E] hover:text-[#B57B28]"}`}
+                                            >
+                                                {isFav ? "★ 想做" : "☆ 收藏"}
+                                            </button>
+                                            <span className="text-[#A89A8E] text-xs font-bold">{isOpen ? "▲" : "▼"}</span>
+                                        </div>
+                                    </div>
+
+                                    {/* 展開詳細食譜 */}
+                                    {isOpen && (
+                                        <div className="px-4 sm:px-6 pb-6 pt-2 border-t border-dashed border-[#E9DFD3] bg-[#FAF6F0]/40 space-y-5">
+                                            {/* 主食材與調味料（可勾選） */}
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                <div className="p-4 rounded-2xl bg-white border border-[#EFE6DA] space-y-2">
+                                                    <div className="text-xs font-bold text-[#B05C4A]">🥬 主食材（點擊打勾備料）</div>
+                                                    {r.ingredients.map((ing, i) => {
+                                                        const k = `${r.id}-ing-${i}`;
+                                                        const done = !!checkedMap[k];
+                                                        return (
+                                                            <div key={k} onClick={() => toggleCheck(k)} className="flex items-start gap-2 text-sm cursor-pointer">
+                                                                <CheckBox checked={done} onClick={(e) => { e.stopPropagation(); toggleCheck(k); }} />
+                                                                <span className={done ? "line-through text-[#A89A8E]" : "text-[#4A3E36]"}>{ing}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                                <div className="p-4 rounded-2xl bg-white border border-[#EFE6DA] space-y-2">
+                                                    <div className="text-xs font-bold text-[#4C6E58]">🧂 調味料</div>
+                                                    {r.seasonings.map((sea, i) => {
+                                                        const k = `${r.id}-ing-${r.ingredients.length + i}`;
+                                                        const done = !!checkedMap[k];
+                                                        return (
+                                                            <div key={k} onClick={() => toggleCheck(k)} className="flex items-start gap-2 text-sm cursor-pointer">
+                                                                <CheckBox checked={done} onClick={(e) => { e.stopPropagation(); toggleCheck(k); }} />
+                                                                <span className={done ? "line-through text-[#A89A8E]" : "text-[#4A3E36]"}>{sea}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+
+                                            {/* 製作步驟 */}
+                                            <div className="space-y-2">
+                                                <div className="text-xs font-bold text-[#7D6E63]">👩‍🍳 製作步驟</div>
+                                                {r.steps.map((st, idx) => (
+                                                    <div key={idx} className="flex gap-2.5 text-sm text-[#4A3E36] bg-white p-3 rounded-2xl border border-[#EFE6DA]">
+                                                        <span className="flex-shrink-0 w-5 h-5 rounded-full bg-[#D48472] text-white text-xs font-bold flex items-center justify-center mt-0.5">{idx + 1}</span>
+                                                        <span className="leading-relaxed">{st}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+
+                                            {/* 美味秘訣 */}
+                                            <div className="p-3.5 rounded-2xl bg-[#F7ECDA]/70 border border-[#EBD6B3] text-sm text-[#6B5432]">
+                                                💡 <strong>美味秘訣：</strong>{r.tip}
+                                            </div>
+
+                                            {/* 個人試作筆記（雲端同步） */}
+                                            <div className="space-y-1">
+                                                <div className="text-xs font-bold text-[#7D6E63]">📝 我的試作筆記（會自動同步雲端）</div>
+                                                <textarea
+                                                    disabled={locked}
+                                                    rows={2}
+                                                    value={notes[r.id] || ""}
+                                                    onChange={(e) => updateNote(r.id, e.target.value)}
+                                                    placeholder={locked ? "（無筆記）" : "記錄家人評價或下次微調比例，例如：鹽可以再少一點…"}
+                                                    className="w-full text-sm px-3.5 py-2.5 rounded-2xl bg-white border border-[#E9DFD3] focus:border-[#D48472] outline-none text-[#4A3E36] placeholder-[#B8ABA0] disabled:bg-[#FAF6F0]"
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            );
+        };
+
+        // ===== 分頁 3：烹調・保存・萬用沾醬 =====
+        const CookingTab = () => (
+            <div className="space-y-6">
+                <section className="p-6 rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] shadow-sm space-y-3">
+                    <h2 className="text-xl font-bold text-[#4A3E36]">🍲 一、不破皮水煮水餃（點水法）</h2>
+                    <ul className="space-y-2 text-sm text-[#5E5249] list-disc pl-5 leading-relaxed">
+                        <li>準備大鍋寬水，水滾後加 <strong>1 小匙鹽與幾滴油</strong>防沾黏。</li>
+                        <li>下鍋後立刻用湯勺<strong>「背面」</strong>輕推鍋底畫圓，防止黏鍋破皮。</li>
+                        <li>大火煮至水滾、水餃浮起時加入半碗冷水（點水）；再次滾起後再點水一次。</li>
+                        <li><strong>新鮮現包點水 2 次（約 5–6 分鐘）、冷凍點水 3 次（約 7–8 分鐘）</strong>，肚子鼓起、皮微透明即可撈出。</li>
+                    </ul>
+                </section>
+
+                <section className="p-6 rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] shadow-sm space-y-3">
+                    <h2 className="text-xl font-bold text-[#4A3E36]">🍳 二、酥脆冰花煎餃（免解凍）</h2>
+                    <ul className="space-y-2 text-sm text-[#5E5249] list-disc pl-5 leading-relaxed">
+                        <li>平底鍋加 1 大匙油，冷凍水餃直接排列整齊（免退冰），中火先煎 1 分鐘定型。</li>
+                        <li>調勻麵粉水（<strong>低筋麵粉或太白粉 1 大匙 ＋ 清水 150ml</strong>），沿鍋邊淋入淹過水餃 1/3 高度。</li>
+                        <li>蓋上鍋蓋轉中小火悶煮 7–8 分鐘至水分收乾，掀蓋小火再煎 1–2 分鐘至底部金黃酥脆即可倒扣起鍋。</li>
+                    </ul>
+                </section>
+
+                <section className="p-6 rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] shadow-sm space-y-3">
+                    <h2 className="text-xl font-bold text-[#4A3E36]">❄️ 三、手工水餃冷凍保存秘訣</h2>
+                    <ul className="space-y-2 text-sm text-[#5E5249] list-disc pl-5 leading-relaxed">
+                        <li>剛包好平鋪在撒麵粉或鋪烘焙紙的托盤上（留空隙），冷凍<strong>急凍定型 2–3 小時</strong>。</li>
+                        <li>完全凍硬後再分裝進保鮮夾鏈袋擠出空氣密封，標註口味與日期，建議 <strong>1 個月內</strong>食用完畢。</li>
+                    </ul>
+                </section>
+
+                <section className="p-6 rounded-3xl bg-[#E5EFE8]/50 border border-[#C6DBC9] shadow-sm space-y-3">
+                    <h2 className="text-xl font-bold text-[#3D5946]">🥣 四、三款不辣萬用沾醬配方</h2>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+                        <div className="p-4 rounded-2xl bg-white/90 space-y-1">
+                            <div className="font-bold text-[#B05C4A]">經典台式蒜蓉醬</div>
+                            <p className="text-xs text-[#5E5249] leading-relaxed">蔭油膏 2 大匙 ＋ 蒜泥 1 小匙 ＋ 香油半小匙 ＋ 開水 1 小匙（配高麗菜、韭菜、梅干菜絕佳）。</p>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-white/90 space-y-1">
+                            <div className="font-bold text-[#4C6E58]">清爽日式和風醋</div>
+                            <p className="text-xs text-[#5E5249] leading-relaxed">薄鹽醬油 1 大匙 ＋ 烏醋或水果醋 1 大匙 ＋ 少許白芝麻與蔥花（配海鮮、紫蘇梅雞肉超解膩）。</p>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-white/90 space-y-1">
+                            <div className="font-bold text-[#B57B28]">香醇胡麻沾醬</div>
+                            <p className="text-xs text-[#5E5249] leading-relaxed">市售焙煎胡麻醬 2 大匙 ＋ 溫開水 1 大匙 ＋ 少許黑醋調勻（配玉米起司、奶油蘑菇、素水餃超對味）。</p>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        );
+
+        // ===== 分頁 4：雲端採買清單 =====
+        const ShoppingTab = ({ items, setItems, locked }) => {
+            const [text, setText] = useState("");
+            const list = Array.isArray(items) ? items : [];
+
+            const add = () => {
+                if (locked || !text.trim()) return;
+                setItems([...list, { id: Date.now(), text: text.trim(), checked: false }]);
+                setText("");
+            };
+            const toggle = (id) => setItems(list.map(i => i.id === id ? { ...i, checked: !i.checked } : i));
+            const remove = (id) => setItems(list.filter(i => i.id !== id));
+            const clearDone = () => {
+                if (confirm("要清除所有已買的項目嗎？")) setItems(list.filter(i => !i.checked));
+            };
+
+            const doneCount = list.filter(i => i.checked).length;
+
+            return (
+                <div className="p-6 rounded-3xl bg-[#FFFDF9] border border-[#E9DFD3] shadow-sm space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-xl font-bold text-[#4A3E36]">🛒 我的水餃採買清單</h2>
+                            <p className="text-xs text-[#8C7D70]">已買 {doneCount} / {list.length} 項（與家人即時同步）</p>
+                        </div>
+                        {!locked && doneCount > 0 && (
+                            <button onClick={clearDone} className="text-xs font-bold px-3 py-1.5 rounded-full bg-[#F5E3DE] text-[#B05C4A] hover:opacity-80">
+                                🧹 清除已買項目
+                            </button>
+                        )}
+                    </div>
+
+                    {!locked && (
+                        <div className="flex gap-2">
+                            <input
+                                type="text"
+                                value={text}
+                                onChange={(e) => setText(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
+                                placeholder="輸入要買的食材（例如：中筋麵粉 1 包、梅花絞肉 600g…）"
+                                className="flex-grow min-w-0 px-4 py-2.5 rounded-2xl bg-[#FAF6F0] border border-[#E9DFD3] focus:border-[#D48472] outline-none text-sm"
+                            />
+                            <button onClick={add} className="px-5 py-2.5 rounded-2xl bg-[#D48472] hover:bg-[#C2715F] text-white font-bold text-sm flex-shrink-0">
+                                新增
+                            </button>
+                        </div>
+                    )}
+
+                    <div className="space-y-2">
+                        {list.length === 0 && (
+                            <div className="text-center py-8 text-sm text-[#A89A8E] bg-[#FAF6F0]/60 rounded-2xl">
+                                目前還沒有採買項目，在上方輸入要準備的材料吧 🧺
+                            </div>
+                        )}
+                        {list.map(item => (
+                            <div key={item.id} className={`flex items-center justify-between gap-3 p-3 rounded-2xl border transition-all ${item.checked ? "bg-[#E5EFE8]/50 border-[#C6DBC9] opacity-75" : "bg-[#FAF6F0]/70 border-[#EFE6DA]"}`}>
+                                <div onClick={() => toggle(item.id)} className="flex items-center gap-3 flex-grow cursor-pointer">
+                                    <CheckBox checked={item.checked} onClick={(e) => { e.stopPropagation(); toggle(item.id); }} />
+                                    <span className={`text-sm font-medium ${item.checked ? "line-through text-[#8C7D70]" : "text-[#4A3E36]"}`}>{item.text}</span>
+                                </div>
+                                {!locked && (
+                                    <button onClick={() => remove(item.id)} className="text-[#CBBDB0] hover:text-[#B05C4A] text-sm font-bold px-2">✕</button>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        // =====================================================================
+        // ===== 主程式 =====
+        // =====================================================================
+        function App() {
+            const [activeTab, setActiveTab] = useState("fillings");
+            const [locked, setLocked] = useState(false);
+            const [checkedMap, setCheckedMap] = useCloudState("checkedMap", {});
+            const [favorites, setFavorites] = useCloudState("favorites", {});
+            const [notes, setNotes] = useCloudState("notes", {});
+            const [shoppingList, setShoppingList] = useCloudState("shoppingList", [
+                { id: 1, text: "中筋麵粉 1 包", checked: false },
+                { id: 2, text: "豬梅花絞肉（肥瘦 3:7）", checked: false },
+            ]);
+
+            const toggleCheck = (key) => setCheckedMap(prev => ({ ...(prev || {}), [key]: !(prev && prev[key]) }));
+            const toggleFav = (id) => setFavorites(prev => ({ ...(prev || {}), [id]: !(prev && prev[id]) }));
+            const updateNote = (id, val) => setNotes(prev => ({ ...(prev || {}), [id]: val }));
+
+            const tabs = [
+                { id: "wrapper", label: "🥟 手工水餃皮" },
+                { id: "fillings", label: "🥬 17道特色內餡" },
+                { id: "cooking", label: "🍳 烹調與沾醬" },
+                { id: "shopping", label: "🛒 採買清單" },
+            ];
+
+            return (
+                <div className="min-h-screen py-8 px-4 warm-scrollbar">
+                    <div className="max-w-4xl mx-auto space-y-6">
+                        {/* 頂部狀態與防誤觸鎖 */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <SyncBadge />
+                            <button
+                                onClick={() => setLocked(!locked)}
+                                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${locked ? "bg-[#D9A760] text-white shadow-sm" : "bg-[#FFFDF9] text-[#7D6E63] border border-[#E9DFD3] hover:bg-[#F5E3DE]"}`}
+                            >
+                                {locked ? "🔒 防誤觸鎖定中（僅可打勾）" : "🔓 鎖定編輯（下廚防誤觸）"}
+                            </button>
+                        </div>
+
+                        {/* 標題區 */}
+                        <header className="text-center space-y-2 py-2">
+                            <div className="inline-block text-xs font-bold tracking-widest px-3 py-1 rounded-full bg-[#F5E3DE] text-[#B05C4A]">
+                                HANDMADE DUMPLING MASTER GUIDE
+                            </div>
+                            <h1 className="text-3xl md:text-4xl font-black text-[#4A3E36]">
+                                手工水餃完全指南
+                            </h1>
+                            <p className="text-sm text-[#7D6E63]">
+                                原味白皮 × 8大天然彩色皮 × 17道爆汁特色內餡
+                            </p>
+                        </header>
+
+                        {/* 主分頁切換列 */}
+                        <nav className="flex gap-2 overflow-x-auto pb-1 justify-start sm:justify-center warm-scrollbar">
+                            {tabs.map(t => (
+                                <button
+                                    key={t.id}
+                                    onClick={() => setActiveTab(t.id)}
+                                    className={`flex-shrink-0 px-5 py-2.5 rounded-2xl text-sm font-bold transition-all ${activeTab === t.id ? "bg-[#4A3E36] text-[#FAF6F0] shadow-md" : "bg-[#FFFDF9] text-[#7D6E63] border border-[#E9DFD3] hover:bg-[#F5E3DE]/60"}`}
+                                >
+                                    {t.label}
+                                </button>
+                            ))}
+                        </nav>
+
+                        {/* 分頁內容 */}
+                        <main>
+                            {activeTab === "wrapper" && <WrapperTab checkedMap={checkedMap || {}} toggleCheck={toggleCheck} />}
+                            {activeTab === "fillings" && (
+                                <FillingsTab
+                                    checkedMap={checkedMap || {}}
+                                    toggleCheck={toggleCheck}
+                                    favorites={favorites || {}}
+                                    toggleFav={toggleFav}
+                                    notes={notes || {}}
+                                    updateNote={updateNote}
+                                    locked={locked}
+                                />
+                            )}
+                            {activeTab === "cooking" && <CookingTab />}
+                            {activeTab === "shopping" && <ShoppingTab items={shoppingList} setItems={setShoppingList} locked={locked} />}
+                        </main>
+
+                        <footer className="text-center pt-4 pb-8 text-xs text-[#A89A8E]">
+                            在家輕鬆包出媲美名店的手工爆汁水餃 🥟✨
+                        </footer>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
