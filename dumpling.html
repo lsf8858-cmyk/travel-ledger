@@ -163,10 +163,10 @@
         ];
 
         const CABBAGE_STEPS = [
-            "準備雙色麵團：白色麵團 200g ＋ 菠菜綠色麵團 120g（約 5：3），完成二次醒麵至光滑鬆弛。",
-            "白麵搓圓柱、綠麵桿長片：白麵搓成直徑 2 公分長條；綠麵桿成同長度、寬度能包覆一圈的 0.3 公分長方薄片。",
+            "準備雙色麵團（總計中筋麵粉 300g＋鹽 2g，約 42–45 張）：【白色麵團】中筋麵粉 190g＋冷水 95g＋鹽 1.2g；【菠菜綠麵團】中筋麵粉 110g＋濃菠菜汁 55g＋鹽 0.8g。分別完成二次醒麵至光滑鬆弛。",
+            "分份搓圓柱、綠麵桿長片：因總麵團較大，建議白、綠麵團「各分成 2 份」較好操作。白麵搓成直徑 2 公分長條；綠麵桿成同長度、寬度能包覆一圈的 0.3 公分長方薄片。",
             "沾水緊密包捲：綠麵刷極薄清水，放上白圓柱緊密捲起捏緊接口，在桌上輕滾搓實排氣。",
-            "切劑子與桿漸層圓皮：切成約 11g 劑子（外綠內白同心圓），切面朝上按扁轉圈桿開。",
+            "切劑子與桿漸層圓皮：切成每個約 10–11g 劑子（外綠內白同心圓），切面朝上按扁轉圈桿開。",
             "包出白菜皺褶：放餡對折後，在綠色外緣捏出細密波浪皺褶即可。"
         ];
 
@@ -513,8 +513,23 @@
                     </section>
 
                     {/* 雙色翡翠白菜皮 */}
-                    <section className="p-6 rounded-3xl bg-[#E5EFE8]/50 border border-[#C6DBC9] shadow-sm space-y-3">
-                        <h2 className="text-xl font-bold text-[#3D5946]">🥬 四、進階創意：雙色「翡翠白菜」水餃皮</h2>
+                    <section className="p-6 rounded-3xl bg-[#E5EFE8]/50 border border-[#C6DBC9] shadow-sm space-y-4">
+                        <div>
+                            <h2 className="text-xl font-bold text-[#3D5946]">🥬 四、進階創意：雙色「翡翠白菜」水餃皮</h2>
+                            <p className="text-xs text-[#55725E] mt-1">以「中筋麵粉 300g ＋ 鹽 2g」為基準（白綠約 5：3，可做約 42–45 張）</p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                            <div className="p-3.5 rounded-2xl bg-white/90 border border-[#D4E4D7] space-y-1">
+                                <div className="font-bold text-[#4A3E36]">⚪ 白色麵團（約 286g）</div>
+                                <div className="text-xs text-[#6E6056]">中筋麵粉 <strong>190g</strong> ＋ 常溫冷水 <strong>95g</strong> ＋ 細鹽 <strong>1.2g</strong></div>
+                            </div>
+                            <div className="p-3.5 rounded-2xl bg-white/90 border border-[#D4E4D7] space-y-1">
+                                <div className="font-bold text-[#3D5946]">🟢 菠菜綠色麵團（約 166g）</div>
+                                <div className="text-xs text-[#6E6056]">中筋麵粉 <strong>110g</strong> ＋ 濃菠菜汁 <strong>55g</strong> ＋ 細鹽 <strong>0.8g</strong></div>
+                            </div>
+                        </div>
+
                         <div className="space-y-2">
                             {CABBAGE_STEPS.map((s, i) => (
                                 <div key={i} className="flex gap-2.5 text-sm text-[#4A3E36] bg-white/80 p-3 rounded-2xl">
