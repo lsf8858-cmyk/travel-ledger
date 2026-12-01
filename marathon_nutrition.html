@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>馬拉松全階段營養調理與食譜指南</title>
+
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 React 與 ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- 引入 Babel 轉譯 JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- 引入 Firebase (Compat 版本) -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Quicksand:wght@500;700&display=swap');
+
+        :root {
+            --bg-mist: #F2F6FA;
+            --card-white: #FFFFFF;
+            --navy: #243442;
+            --slate: #5D7285;
+            --blue-primary: #3B6E8C;
+            --blue-hover: #2C5670;
+            --blue-soft: #E4EFF7;
+            --blue-tint: #F7FAFD;
+            --border-blue: #DCE7F2;
+        }
+
+        body {
+            font-family: 'Quicksand', 'Noto Sans TC', sans-serif;
+            background-color: var(--bg-mist);
+            color: var(--navy);
+        }
+
+        .blue-scrollbar::-webkit-scrollbar { width: 8px; height: 6px; }
+        .blue-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .blue-scrollbar::-webkit-scrollbar-thumb { background-color: #C3D7E8; border-radius: 20px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // =====================================================================
+        // ===== 🔥 Firebase 設定區（與既有專案共用，獨立存放在 marathonNutritionGuide）=====
+        // =====================================================================
+        const FIREBASE_CONFIG = {
+            apiKey: "AIzaSyBHxPcS0K9tREYfA8ko8oaIXNazaY0AGv0",
+            authDomain: "travel-ledger-fac38.firebaseapp.com",
+            databaseURL: "https://travel-ledger-fac38-default-rtdb.firebaseio.com",
+            projectId: "travel-ledger-fac38",
+            storageBucket: "travel-ledger-fac38.firebasestorage.app",
+            messagingSenderId: "761494015306",
+            appId: "1:761494015306:web:1715289dca6097d59185b3",
+            measurementId: "G-R1FD083CK7"
+        };
+
+        const DB_ROOT = "marathonNutritionGuide";
+
+        let db = null;
+        let firebaseReady = false;
+        try {
+            if (FIREBASE_CONFIG.apiKey) {
+                if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+                db = firebase.database();
+                firebaseReady = true;
+            }
+        } catch (err) {
+            console.error("Firebase 初始化失敗：", err);
+        }
+
+        // ===== 工具函式 =====
+        function readLocal(key, fallback) {
+            try {
+                const s = localStorage.getItem(`marathon-nutri-${key}`);
+                return s !== null ? JSON.parse(s) : fallback;
+            } catch { return fallback; }
+        }
+        function writeLocal(key, val) {
+            try { localStorage.setItem(`marathon-nutri-${key}`, JSON.stringify(val)); } catch {}
+        }
+        function cleanForFirebase(val) {
+            return JSON.parse(JSON.stringify(val));
+        }
+
+        function useCloudState(key, defaultValue) {
+            const [value, setValue] = useState(() => readLocal(key, defaultValue));
+            const timerRef = useRef(null);
+            const isWritingRef = useRef(false);
+
+            useEffect(() => {
+                if (!firebaseReady || !db) return;
+                const ref = db.ref(`${DB_ROOT}/${key}`);
+                const onValue = (snap) => {
+                    if (isWritingRef.current) return;
+                    const remote = snap.val();
+                    if (remote !== null && remote !== undefined) {
+                        setValue(remote);
+                        writeLocal(key, remote);
+                    }
+                };
+                ref.on('value', onValue, console.error);
+                return () => ref.off('value', onValue);
+            }, [key]);
+
+            const setCloudValue = (updater) => {
+                setValue(prev => {
+                    const next = typeof updater === 'function' ? updater(prev) : updater;
+                    writeLocal(key, next);
+                    if (firebaseReady && db) {
+                        isWritingRef.current = true;
+                        if (timerRef.current) clearTimeout(timerRef.current);
+                        timerRef.current = setTimeout(() => {
+                            db.ref(`${DB_ROOT}/${key}`)
+                                .set(cleanForFirebase(next))
+                                .catch(console.error)
+                                .finally(() => setTimeout(() => { isWritingRef.current = false; }, 150));
+                        }, 300);
+                    }
+                    return next;
+                });
+            };
+            return [value, setCloudValue];
+        }
+
+        // ===== 向量圖示 =====
+        const PencilIcon = ({ size = 14 }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+            </svg>
+        );
+        const SaveIcon = ({ size = 14 }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                <polyline points="7 3 7 8 15 8"></polyline>
+            </svg>
+        );
+        const CheckBox = ({ checked, onClick }) => (
+            <button
+                onClick={onClick}
+                className={`mt-0.5 flex-shrink-0 w-5 h-5 rounded-md border-2 flex items-center justify-center transition-colors ${checked ? "bg-[#3B6E8C] border-[#3B6E8C] text-white" : "border-[#B5C9DA] bg-white hover:border-[#3B6E8C]"}`}
+            >
+                {checked && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>}
+            </button>
+        );
+
+        // =====================================================================
+        // ===== 預設資料區（完整收錄《馬拉松全階段營養調理與食譜指南》）=====
+        // =====================================================================
+        const DEFAULT_DATA = {
+            header: {
+                badge: "MARATHON NUTRITION & RECOVERY COOKBOOK",
+                title: "馬拉松全階段營養調理與食譜指南",
+                subtitle: "平時訓練打底 × 賽前肝醣超補與低渣備戰 × 賽後黃金修復與抗發炎（14 道在地化食譜）"
+            },
+            stages: [
+                {
+                    id: "st1",
+                    name: "平時訓練期（賽前數月～1週）",
+                    goal: "建立肝醣儲備能力、修復日常訓練微損傷、抗發炎、補鐵防貧血、維持免疫力",
+                    carb: "佔總熱量 50%–60%（約 5–7 g/kg 體重/日），以全穀根莖等低 GI 為主",
+                    protein: "1.4–1.8 g/kg 體重/日，均勻分配於三餐與練後點心",
+                    fatFiber: "脂肪佔 25%–30%（重 Omega-3 好油）；高膳食纖維、多樣化深色蔬果"
+                },
+                {
+                    id: "st2",
+                    name: "賽前準備期（賽前 3 天～開跑前）",
+                    goal: "最大化肌肉與肝臟肝醣存量（肝醣超補）、減少腸道殘渣防跑中腹痛、預先儲水",
+                    carb: "賽前 2–3 天提升至 7–10 g/kg 體重/日，改以精緻好消化碳水為主",
+                    protein: "維持適中（約 1.2–1.5 g/kg），選擇低脂、去皮、好消化的蛋白質",
+                    fatFiber: "刻意降低脂肪（<20%）與降低膳食纖維（低渣飲食），避開產氣與辛辣食材"
+                },
+                {
+                    id: "st3",
+                    name: "賽後修復期（完賽後 0–72 小時）",
+                    goal: "30 分鐘內啟動肝醣回補與肌肉合成、補充流失水分與電解質、降低發炎與痠痛",
+                    carb: "完賽後 1–2 小時內補 1.0–1.2 g/kg 體重，採「碳水：蛋白 = 3:1～4:1」",
+                    protein: "完賽後盡快補 20–30 g 優質蛋白；後續 48 小時維持 1.6–2.0 g/kg",
+                    fatFiber: "完賽初期避開過度油膩，正餐起加入富含 Omega-3 與花青素的抗發炎食材"
+                }
+            ],
+            nutrients: [
+                { id: "n1", name: "複合碳水化合物", func: "提供長距離耐力運動最核心的燃料（肌肝醣），延緩撞牆期發生。", foods: "糙米、五穀米、藜麥、地瓜、南瓜、燕麥、全麥吐司；賽前改用白飯、白吐司、貝果、烏龍麵。", tip: "平時吃原型高纖，賽前 48 小時轉為精緻低纖。" },
+                { id: "n2", name: "優質蛋白質（含 BCAA）", func: "修補跑步衝擊造成的肌纖維微小撕裂，維持免疫球蛋白與血紅素合成。", foods: "鮭魚、鯖魚、雞胸肉、瘦豬里肌、牛腱、雞蛋、毛豆、板豆腐、無糖豆漿、希臘優格。", tip: "每次訓練後 30–60 分鐘內搭配碳水攝取效果最佳。" },
+                { id: "n3", name: "Omega-3 脂肪酸", func: "強效抗發炎，減緩關節滑囊與肌肉延遲性痠痛（DOMS），保護心血管。", foods: "鮭魚、鯖魚、秋刀魚、沙丁魚、亞麻仁籽、奇亞籽、核桃。", tip: "每週建議至少攝取 2–3 次富含油脂的深海魚類。" },
+                { id: "n4", name: "鐵質（血基質／非血基質）", func: "構成血紅素與肌紅蛋白，負責運送氧氣；長跑足底衝擊易造成「行軍性溶血」缺鐵。", foods: "牛腱、瘦豬肉、鴨血、蛤蜊、蚵仔、紫菜、黑芝麻、紅莧菜、深綠色蔬菜。", tip: "搭配維生素 C（芭樂、奇異果、彩椒）大幅提升吸收率；餐後 1 小時避開濃茶與咖啡。" },
+                { id: "n5", name: "鈣質與維生素 D", func: "維持骨骼密度、預防疲勞性骨折，並參與肌肉正常收縮機制。", foods: "鮮奶、無糖優格、板豆腐、小魚乾、黑芝麻、日曬香菇、鮭魚、蛋黃。", tip: "日常訓練期每日補足，並搭配適度日曬合成維生素 D。" },
+                { id: "n6", name: "電解質（鈉、鉀、鎂）", func: "維持體液平衡與神經肌肉傳導，預防抽筋、熱衰竭與低血鈉症。", foods: "鈉：海鹽、味噌、海帶湯；鉀：香蕉、酪梨、地瓜、番茄、椰子水；鎂：毛豆、南瓜籽、深綠葉菜、黑巧克力。", tip: "高溫濕熱環境練跑後，補水務必同步補鈉與補鉀。" },
+                { id: "n7", name: "天然硝酸鹽與多酚", func: "硝酸鹽可轉化為一氧化氮（NO），擴張血管提升供氧效率；花青素與薑黃素可抗氧化。", foods: "甜菜根、芝麻葉、菠菜、酸櫻桃、藍莓、薑黃（配黑胡椒）、生薑、綠茶。", tip: "甜菜根適合於長距離訓練或賽前 2–3 小時飲用；薑黃搭配黑胡椒與好油吸收更佳。" }
+            ],
+            trainingPrinciples: [
+                { id: "tp1", title: "低至中強度訓練日（輕鬆跑／休息日）", content: "餐盤比例：蔬菜 1/2 ＋ 優質蛋白 1/4 ＋ 複合碳水 1/4。維持基礎修復與微量營養素攝取，避免體重過度波動。" },
+                { id: "tp2", title: "高強度或長距離日（間歇跑／LSD 15K+）", content: "餐盤比例：複合碳水 1/2 ＋ 優質蛋白 1/4 ＋ 蔬果 1/4。主動拉高碳水比例，確保隔天不因肝醣耗竭而提早撞牆。" },
+                { id: "tp3", title: "抗發炎與補鐵優先", content: "每餐至少包含 2–3 種不同顏色的天然蔬果（彩虹飲食法），並善用薑黃、生薑、大蒜、洋蔥等天然辛香料抗發炎。" }
+            ],
+            preTimeline: [
+                { id: "pt1", time: "賽前 7～4 天（減量期初期）", goal: "維持均衡飲食、充足飲水與睡眠", action: "維持優質蛋白與蔬果攝取，每日飲水約體重 kg × 35 ml，避免過度節食或暴飲暴食。" },
+                { id: "pt2", time: "賽前 3～2 天（肝醣超補期）", goal: "將肌肉肝醣儲備提升至最高點", action: "碳水拉高至 7–10 g/kg 體重/日（佔總熱量 70%–75%）。減少油脂與過多肉類，將熱量空間讓給白飯、麵條、吐司、地瓜、果汁、運動飲料。（體重略增 1–2 kg 屬正常蓄水）" },
+                { id: "pt3", time: "賽前 24 小時（低渣飲食期）", goal: "清空腸道殘渣、降低跑中腹痛風險", action: "改吃白飯、白吐司、烏龍麵、蒸蛋、去皮雞胸、魚肉、去皮蘋果或香蕉；暫停生菜沙拉、全穀雜糧、豆類、麻辣與油炸物。" },
+                { id: "pt4", time: "賽前 2～4 小時（賽前黃金早餐）", goal: "回補肝臟肝醣、起跑時胃部已排空", action: "攝取 1–4 g/kg 好消化碳水（約 100–200g）＋ 少量低脂蛋白（10–15g）＋ 300–500 ml 水或電解質飲。例：貝果／吐司＋香蕉＋果醬／花生醬。" },
+                { id: "pt5", time: "開跑前 30–60 分鐘（最後蓄能）", goal: "維持血糖平穩與水分狀態", action: "小口補溫水或運動飲料 150–200 ml，微餓可吃半根香蕉、1 顆小飯糰或 1 包能量膠（起跑前 15 分鐘）。" }
+            ],
+            trafficLight: [
+                { id: "tl1", level: "green", title: "🟢 綠燈｜安心推薦（高碳水、低渣、好消化）", foods: "白米飯、白稀飯、白吐司、原味貝果、烏龍麵、白麵條、去皮馬鈴薯、南瓜、香蕉、去皮蘋果、蜂蜜、果醬、蒸蛋、去皮雞胸、白肉魚、去皮嫩豆腐、運動飲料、椰子水", reason: "胃排空速度快、纖維與油脂低，能高效率轉化為肝醣且不易引起腸胃不適。" },
+                { id: "tl2", level: "yellow", title: "🟡 黃燈｜視體質減量（略帶油脂或乳糖）", foods: "鮮奶（乳糖不耐改紅燈）、起司、微量花生醬、燕麥、少量去梗嫩葉菜、咖啡（平時有喝習慣者適量提神，沒喝過切勿嘗試）", reason: "部分跑者於緊張或高強度跑步時對乳糖與油脂較敏感，須以平時練跑測試結果為準。" },
+                { id: "tl3", level: "red", title: "🔴 紅燈｜賽前避開（高纖、高脂、產氣、刺激）", foods: "生菜沙拉、糙米五穀飯、竹筍、芹菜、菇類、洋蔥、大蒜、花椰菜、豆類（黃豆／紅豆／地瓜過量易脹氣）、油炸物、肥肉、奶油濃湯、麻辣鍋、生魚片、酒精", reason: "高纖維與產氣食物易導致跑中腹脹、絞痛或腹瀉；高脂延緩胃排空；生食增加腸胃炎風險。" }
+            ],
+            postTimeline: [
+                { id: "po1", time: "完賽後 0–30 分鐘（黃金液體修復窗）", goal: "快速啟動肝醣回補與肌肉合成", action: "先小口喝 300–500 ml 溫水或電解質飲；緊接著補「碳水：蛋白 = 3:1～4:1」點心（50–80g 碳水＋20–25g 蛋白），如巧克力牛奶、豆漿配香蕉、優格蛋白昔。" },
+                { id: "po2", time: "完賽後 2–4 小時（第一頓完整正餐）", goal: "深度肝醣重建與補鈉補水", action: "選擇溫熱、好消化、不油炸的均衡正餐：充足澱粉＋優質蛋白＋補鈉湯品（味噌湯／蛤蜊湯）＋高鉀蔬果。切忌立刻暴吃麻辣鍋、燒烤或大量飲酒。" },
+                { id: "po3", time: "賽後 24–72 小時（抗發炎與免疫照護期）", goal: "減緩延遲性痠痛（DOMS）、守護免疫開窗期", action: "提高深海魚（Omega-3）、莓果與酸櫻桃（花青素）、鳳梨與奇異果（酵素與維生素 C），優質蛋白維持 1.6–2.0 g/kg，持續少量多次補水。" }
+            ],
+            recipes: [
+                {
+                    id: "rec01", num: "01", stage: "training", tag: "抗發炎主餐", name: "薑黃鮭魚藜麥溫沙拉",
+                    meta: "1 人份 ｜ 約 25 分鐘 ｜ 580 kcal（碳水 52g / 蛋白 38g / 脂肪 24g）",
+                    highlight: "鮭魚富含 EPA/DHA 與優質蛋白，搭配薑黃與黑胡椒形成強效抗發炎組合；紅藜麥與烤地瓜提供慢釋放複合碳水。",
+                    ingredients: ["鮭魚菲力 150g", "紅白藜麥 50g（生重）", "黃肉地瓜 100g（切丁）", "青花菜 80g", "小番茄 6 顆（對切）", "酪梨 1/4 顆（切片）", "毛豆仁 30g"],
+                    seasonings: ["薑黃粉 1/2 茶匙", "現磨黑胡椒 1/4 茶匙", "海鹽少許", "特級初榨橄欖油 1 大匙", "新鮮檸檬汁 1 大匙"],
+                    steps: [
+                        "紅白藜麥徹底洗淨，加水 100 ml 電鍋外鍋半杯水蒸熟，悶 10 分鐘後撥鬆。",
+                        "地瓜切 1.5 公分丁、青花菜切小朵，拌 1/2 大匙橄欖油與海鹽，氣炸鍋 180°C 烤 12–15 分鐘。",
+                        "鮭魚吸乾水分，均勻抹海鹽、薑黃粉與黑胡椒。",
+                        "平底鍋放剩餘橄欖油，中火魚皮朝下煎 3–4 分鐘至酥脆，翻面再煎 2–3 分鐘起鍋。",
+                        "大碗鋪藜麥、烤地瓜、青花菜、毛豆、小番茄與酪梨，放上鮭魚淋檸檬汁即可。"
+                    ],
+                    tip: "可一次煮 3–4 人份藜麥分裝冷藏；若當天跑量超過 15 公里，地瓜可增至 150g。"
+                },
+                {
+                    id: "rec02", num: "02", stage: "training", tag: "耐力供氧飲品", name: "甜菜根蘋果優格能量果昔",
+                    meta: "1 大杯（450 ml） ｜ 約 10 分鐘 ｜ 290 kcal（碳水 46g / 蛋白 14g / 脂肪 5g）",
+                    highlight: "甜菜根含天然膳食硝酸鹽，轉化為一氧化氮（NO）助血管舒張、降低耗氧量；蘋果與老薑平衡土味。",
+                    ingredients: ["熟甜菜根 80g（去皮切塊）", "蘋果 1/2 顆（去核切塊）", "冷凍藍莓 40g", "無糖希臘優格 100g", "老薑 1 小片（約 3g）", "無糖豆漿或開水 150 ml"],
+                    seasonings: ["蜂蜜 1 茶匙（可省略）", "新鮮檸檬汁 1 茶匙"],
+                    steps: [
+                        "新鮮甜菜根先削皮切塊電鍋蒸熟放涼（或買真空熟甜菜根）。",
+                        "將熟甜菜根、蘋果塊、冷凍藍莓、優格、薑片及豆漿／開水放入果汁機。",
+                        "加入檸檬汁與蜂蜜，高速攪打 45–60 秒至滑順即可飲用。"
+                    ],
+                    tip: "建議於長距離練跑前 2–3 小時飲用；飲用後尿液略帶淡紅屬甜菜紅素正常現象。"
+                },
+                {
+                    id: "rec03", num: "03", stage: "training", tag: "補鐵暖身修復", name: "麻油薑片蛤蜊雞湯麵",
+                    meta: "1 人份 ｜ 約 25 分鐘 ｜ 610 kcal（碳水 68g / 蛋白 42g / 脂肪 18g）",
+                    highlight: "蛤蜊富含維生素 B12、鐵與鋅，輔助紅血球生成與疲勞代謝；老薑與黑麻油促進末梢循環。",
+                    ingredients: ["去骨去皮雞腿肉 150g（切塊）", "大蛤蜊 150g（吐沙）", "蕎麥麵或全麥麵條 80g（乾重）", "高麗菜或小白菜 100g", "老薑 6 片", "枸杞 1 小匙"],
+                    seasonings: ["純黑麻油 1 茶匙", "苦茶油 1 茶匙", "米酒 1 大匙", "海鹽少許", "白胡椒粉少許"],
+                    steps: [
+                        "苦茶油小火煸香老薑片至邊緣微捲。",
+                        "轉中火放雞腿肉翻炒至變白，嗆米酒、倒 600 ml 熱水煮滾，轉中小火加蓋煮 10 分鐘。",
+                        "另起一鍋水將麵條煮至 8 分熟撈起備用。",
+                        "雞湯鍋放青菜、枸杞與麵條續煮 2 分鐘，最後下蛤蜊煮至殼全開關火。",
+                        "起鍋前淋黑麻油、少許鹽與白胡椒粉即可。"
+                    ],
+                    tip: "若怕麻油燥熱，黑麻油可減半或全改為苦茶油。"
+                },
+                {
+                    id: "rec04", num: "04", stage: "training", tag: "高鈣鎂攜帶點心", name: "黑芝麻毛豆豆腐能量飯糰",
+                    meta: "2 顆飯糰 ｜ 約 15 分鐘 ｜ 440 kcal（碳水 56g / 蛋白 20g / 脂肪 15g）",
+                    highlight: "黑芝麻與板豆腐富含鈣與鎂，預防疲勞性骨折與抽筋；毛豆提供植物性完整蛋白，適合練跑前 2 小時補給。",
+                    ingredients: ["溫熱糙白混合飯 160g（1:1）", "板豆腐 80g", "熟毛豆仁 40g", "熟黑芝麻粒 1 大匙", "無調味烤海苔 2 片"],
+                    seasonings: ["薄鹽醬油 1 茶匙", "香油 1/2 茶匙", "白胡椒粉少許"],
+                    steps: [
+                        "板豆腐壓乾水分剝碎，乾鍋中小火煸炒 3–4 分鐘成「豆腐鬆」。",
+                        "加薄鹽醬油與白胡椒粉拌炒，再放毛豆仁與香油拌炒 1 分鐘起鍋放涼。",
+                        "將豆腐毛豆鬆與黑芝麻倒入溫熱米飯拌勻。",
+                        "用保鮮膜捏成 2 顆飯糰，外層包上烤海苔即可。"
+                    ],
+                    tip: "可前一晚做好冷藏，隔天微加熱當作下班練跑前 1.5–2 小時的能量補給。"
+                },
+                {
+                    id: "rec05", num: "05", stage: "training", tag: "高鐵質耐力主餐", name: "番茄燉牛腱佐烤地瓜",
+                    meta: "3–4 人份 ｜ 約 60 分鐘 ｜ 單份 530 kcal（碳水 54g / 蛋白 39g / 脂肪 16g）",
+                    highlight: "牛腱低脂高「血基質鐵」，搭配富含維生素 C 與茄紅素的牛番茄慢燉，大幅提升鐵質吸收率。",
+                    ingredients: ["牛腱 500g（切塊）", "牛番茄 3 顆（切塊）", "洋蔥 1 顆（切塊）", "紅蘿蔔 1 根（滾刀塊）", "西洋芹 2 支（切段）", "蒜頭 4 瓣", "配餐：中型地瓜 1 條／人"],
+                    seasonings: ["無糖番茄糊 2 大匙", "月桂葉 2 片", "義大利綜合香料 1 茶匙", "海鹽 1 茶匙", "黑胡椒適量", "橄欖油 1 大匙"],
+                    steps: [
+                        "牛腱塊冷水下鍋汆燙去血水，溫水洗淨瀝乾。",
+                        "深鍋熱橄欖油炒香洋蔥、蒜頭，加紅蘿蔔、番茄塊與番茄糊炒出紅油香氣。",
+                        "放牛腱拌炒，倒入蓋過食材的熱水，加月桂葉與香料煮滾撇浮沫。",
+                        "轉小火加蓋慢燉 45–50 分鐘（或壓力鍋 25 分鐘）至軟嫩，最後 10 分鐘放西洋芹調味。",
+                        "搭配烤地瓜或蒸地瓜一起享用。"
+                    ],
+                    tip: "非常適合週日備餐，一次燉一鍋分裝冷藏可吃 3 天，也可淋義大利麵或糙米飯。"
+                },
+                {
+                    id: "rec06", num: "06", stage: "pre", tag: "賽前 2–3 天｜肝醣超補", name: "日式低脂照燒雞胸親子丼",
+                    meta: "1 人份 ｜ 約 20 分鐘 ｜ 680 kcal（碳水 96g / 蛋白 44g / 脂肪 11g）",
+                    highlight: "滿滿熱白飯提供高效率碳水，去皮雞胸與滑蛋幾乎零多餘油脂與粗纖維，微甜醬汁輕鬆吃足超補份量。",
+                    ingredients: ["白米飯 250g（約 1.25 碗）", "去皮雞胸肉 120g（逆紋切薄片）", "雞蛋 2 顆", "白洋蔥 1/6 顆（極細絲，易脹氣可改蔥綠）", "海苔絲少許"],
+                    seasonings: ["日式醬油 1.5 大匙", "味醂 1.5 大匙", "米酒 1 大匙", "水 80 ml", "砂糖 1/2 茶匙"],
+                    steps: [
+                        "雞胸肉切片抓醃少許米酒與 1/2 茶匙太白粉；雞蛋微打散。",
+                        "小鍋倒入水與所有調味料煮滾，放洋蔥絲中小火煮 2 分鐘至軟透。",
+                        "平鋪雞胸肉片中火煮 2–3 分鐘至熟透。",
+                        "轉小火分兩次淋入蛋液加蓋悶熟（腸胃敏感建議煮至全熟）。",
+                        "淋在熱白飯上，撒海苔絲即可享用。"
+                    ],
+                    tip: "可再搭配一杯 100% 蘋果汁或柳橙汁，輕鬆增加 25–30g 碳水。"
+                },
+                {
+                    id: "rec07", num: "07", stage: "pre", tag: "賽前一晚｜溫和低渣", name: "南瓜雞肉滑蛋烏龍麵",
+                    meta: "1 人份 ｜ 約 20 分鐘 ｜ 590 kcal（碳水 92g / 蛋白 34g / 脂肪 8g）",
+                    highlight: "烏龍麵好消化、去皮南瓜提供天然甜味與鉀離子，湯頭清爽無油無刺激，讓賽前一晚睡得安穩。",
+                    ingredients: ["冷凍讚岐烏龍麵 1.5 塊（約 300g）", "去皮去籽南瓜 80g（薄片）", "去皮雞胸肉 100g（小丁）", "雞蛋 1 顆", "紅蘿蔔薄片 3–4 片"],
+                    seasonings: ["柴魚或昆布高湯 450 ml", "薄鹽醬油 1 大匙", "味醂 1 茶匙", "海鹽少許"],
+                    steps: [
+                        "去皮南瓜片放入高湯中小火煮 8–10 分鐘至軟爛，一半壓泥融入湯頭。",
+                        "加薄鹽醬油、味醂與鹽調味，放入雞胸肉丁與烏龍麵煮 2–3 分鐘。",
+                        "蛋液打散緩緩淋入鍋中形成蛋花，煮至全熟關火盛碗。"
+                    ],
+                    tip: "賽前一晚建議於睡前 3 小時吃完晚餐，避免胃食道逆流影響睡眠。"
+                },
+                {
+                    id: "rec08", num: "08", stage: "pre", tag: "賽前 2.5–3 小時｜黃金早餐", name: "花生醬香蕉蜂蜜貝果佐無糖豆漿",
+                    meta: "1 人份 ｜ 約 5 分鐘 ｜ 560 kcal（碳水 94g / 蛋白 21g / 脂肪 11g）",
+                    highlight: "貝果高密度碳水不占胃體積；香蕉補果糖、葡萄糖與鉀防抽筋；薄塗滑順花生醬延長飽足感。",
+                    ingredients: ["原味貝果 1 顆（或厚片白吐司 2 片）", "熟香蕉 1 根（切片）", "溫熱無糖豆漿 250 ml（易脹氣改運動飲料或米漿）"],
+                    seasonings: ["無顆粒滑順花生醬 1 平匙（10–12g）", "純蜂蜜 1 大匙", "海鹽 1 極小撮"],
+                    steps: [
+                        "貝果橫切微烤 2 分鐘至溫熱微酥。",
+                        "薄塗一層滑順花生醬（避開堅果顆粒）。",
+                        "鋪上香蕉切片，淋蜂蜜並撒極少許海鹽蓋上另一半。",
+                        "搭配溫無糖豆漿細嚼慢嚥於起跑前 2.5–3 小時吃完。"
+                    ],
+                    tip: "若清晨沒胃口，可先吃半顆貝果＋半根香蕉，另一半帶到會場開跑前 60 分鐘補完。"
+                },
+                {
+                    id: "rec09", num: "09", stage: "pre", tag: "開跑前 45–60 分鐘", name: "海鹽黑糖能量小飯糰（天然補給版）",
+                    meta: "3 顆一口飯糰 ｜ 約 10 分鐘 ｜ 單顆 115 kcal（碳水 25g / 蛋白 2g / 脂肪 0.5g）",
+                    highlight: "適合不習慣空腹吃能量膠的跑者，以軟白飯配海鹽與黑糖（或梅肉），提供溫和快速供能與補鈉。",
+                    ingredients: ["偏軟熱白飯 180g（煮飯水多加 10%）", "熟黑糖粉 1 茶匙（或去籽酸梅肉 1 顆切碎）"],
+                    seasonings: ["海鹽 1/3 茶匙", "熟白芝麻少許（可省）"],
+                    steps: [
+                        "趁白飯溫熱拌入海鹽與黑糖粉（偏好鹹口可改拌酸梅碎）。",
+                        "平均分成 3 等份（每顆約 60g），保鮮膜包覆捏成圓球或小三角形。",
+                        "開跑前 45–60 分鐘搭配溫開水吃 1–2 顆即可。"
+                    ],
+                    tip: "替代方案「香蕉燕麥能量球」：1 根香蕉壓泥＋60g 即食燕麥＋1 大匙蜂蜜＋海鹽，170°C 烤 12 分鐘。"
+                },
+                {
+                    id: "rec10", num: "10", stage: "post", tag: "完賽 30 分鐘內｜黃金修復飲", name: "酸櫻桃藍莓希臘優格蛋白昔",
+                    meta: "1 大杯（450 ml） ｜ 約 5 分鐘 ｜ 390 kcal（碳水 62g / 蛋白 24g / 脂肪 5g）",
+                    highlight: "完美 3:1 碳蛋比！酸櫻桃與藍莓富含花青素，有助降低長跑後肌肉痠痛與發炎，沒食慾也能輕鬆喝完。",
+                    ingredients: ["熟香蕉 1 根", "冷凍藍莓 50g", "無糖酸櫻桃汁 100 ml（或冷凍櫻桃 60g）", "無糖希臘優格 150g", "無糖豆漿或鮮奶 150 ml", "即食燕麥片 2 大匙"],
+                    seasonings: ["蜂蜜 1 茶匙", "海鹽 1 極小撮（補鈉）"],
+                    steps: [
+                        "香蕉切段，與藍莓、酸櫻桃汁、希臘優格、豆漿／鮮奶、燕麥片放入果汁機。",
+                        "加蜂蜜與一小撮海鹽，高速攪打 45 秒至綿密滑順即可飲用。",
+                        "賽場不方便現打可先喝高蛋白豆漿＋香蕉，返家再補這杯。"
+                    ],
+                    tip: "想拉高蛋白質至 30g 可額外加半匙乳清或大豆蛋白粉。"
+                },
+                {
+                    id: "rec11", num: "11", stage: "post", tag: "完賽 2–3 小時｜暖胃補鈉", name: "薑絲味噌鮭魚豆腐湯佐白飯",
+                    meta: "1–2 人份 ｜ 約 20 分鐘 ｜ 單份含飯 620 kcal（碳水 74g / 蛋白 38g / 脂肪 18g）",
+                    highlight: "完賽第一頓正餐首選！溫熱味噌湯同步補水補鈉，鮭魚抗發炎，配熱白飯迅速回補肝醣。",
+                    ingredients: ["鮭魚塊 150g", "嫩豆腐或板豆腐 1/2 盒（切塊）", "乾燥海帶芽 1 小撮", "嫩薑絲 15g", "蔥花少許", "熱白飯 1 碗（200g）"],
+                    seasonings: ["日式味噌 1.5 大匙", "米酒 1 大匙", "水或昆布高湯 500 ml"],
+                    steps: [
+                        "鮭魚塊熱水快速燙 10 秒去腥瀝乾。",
+                        "500 ml 水或高湯加薑絲、米酒煮滾，放鮭魚與豆腐中小火煮 6–8 分鐘。",
+                        "放海帶芽煮 1 分鐘後轉最小火（味噌勿大火滾煮）。",
+                        "濾網化開味噌拌勻，關火撒蔥花配白飯享用。"
+                    ],
+                    tip: "可多加白蘿蔔薄片或洋蔥絲一起熬煮增加蔬菜量。"
+                },
+                {
+                    id: "rec12", num: "12", stage: "post", tag: "完賽當天晚餐｜3:1 主餐", name: "蒜香檸檬酪梨雞肉義大利麵",
+                    meta: "1 人份 ｜ 約 20 分鐘 ｜ 690 kcal（碳水 86g / 蛋白 42g / 脂肪 20g）",
+                    highlight: "義大利麵高密度碳水＋雞胸修復肌肉；酪梨高鉀舒緩抽筋，檸檬與小番茄補維生素 C 顧免疫。",
+                    ingredients: ["義大利直麵 100g（乾重）", "雞胸肉 130g（切條）", "熟酪梨 1/3 顆（切丁）", "小番茄 8 顆（對切）", "菠菜或鴻喜菇 60g", "蒜末 2 瓣"],
+                    seasonings: ["特級初榨橄欖油 1 大匙", "新鮮檸檬汁 1 大匙", "煮麵水 80 ml", "海鹽 1/2 茶匙", "黑胡椒適量"],
+                    steps: [
+                        "大鍋水加鹽煮麵（依建議時間少 1 分鐘），保留 100 ml 煮麵水。",
+                        "橄欖油中火炒香蒜末，放雞胸肉炒至 8 分熟，加小番茄與菠菜拌炒。",
+                        "倒入義大利麵與 80 ml 煮麵水快速乳化，加海鹽與黑胡椒調味。",
+                        "關火後拌入酪梨丁與檸檬汁即可盛盤。"
+                    ],
+                    tip: "完賽當天想犒賞自己，義大利麵比炸雞披薩更能精準補回肌肝醣。"
+                },
+                {
+                    id: "rec13", num: "13", stage: "post", tag: "賽後 24–48 小時｜抗疲勞", name: "鳳梨彩椒炒嫩豬里肌",
+                    meta: "2 人份 ｜ 約 15 分鐘 ｜ 單份 310 kcal（碳水 22g / 蛋白 30g / 脂肪 11g）",
+                    highlight: "豬里肌富含維生素 B1 加速疲勞代謝；新鮮鳳梨含鳳梨酵素分解發炎物質；彩椒補維生素 C。",
+                    ingredients: ["豬小里肌 250g（逆紋切片）", "新鮮鳳梨 120g（切塊，勿用罐頭）", "紅黃甜椒各 1/2 顆（切塊）", "洋蔥 1/4 顆（切塊）", "蒜片 2 瓣"],
+                    seasonings: ["醃料：醬油 1 茶匙、米酒 1 茶匙、太白粉 1 茶匙", "調味：蠔油或薄鹽醬油 1 大匙、水 2 大匙、白胡椒少許、植物油 1 大匙"],
+                    steps: [
+                        "豬里肌逆紋切薄片加醃料抓勻靜置 10 分鐘。",
+                        "熱鍋中大火滑炒豬里肌至 8 分熟先盛起備用。",
+                        "原鍋爆香蒜片與洋蔥，放彩椒大火快炒 1 分鐘。",
+                        "豬里肌回鍋加調味拌勻，最後下新鮮鳳梨快炒 30 秒起鍋（保留酵素）。"
+                    ],
+                    tip: "搭配五穀飯或白飯享用，酸甜開胃特別適合賽後隔天提振食慾。"
+                },
+                {
+                    id: "rec14", num: "14", stage: "post", tag: "賽後 48–72 小時｜溫補關節", name: "黑木耳紅棗枸杞燉雞湯",
+                    meta: "3–4 人份 ｜ 約 50 分鐘 ｜ 單碗 240 kcal（碳水 12g / 蛋白 26g / 脂肪 9g）",
+                    highlight: "黑木耳含植物膠質、多醣體與鐵；紅棗枸杞補氣血抗氧化；溫暖雞湯助關節與免疫徹底回血。",
+                    ingredients: ["仿土雞腿肉 450g（切塊可去皮）", "新鮮黑木耳 100g（撕小塊）", "去籽紅棗 8 顆", "枸杞 1 大匙", "老薑 4 片", "鮮香菇 4 朵（切半）"],
+                    seasonings: ["米酒 2 大匙", "海鹽 1 茶匙", "清水 1200 ml"],
+                    steps: [
+                        "雞腿肉冷水汆燙 2 分鐘去血水，溫水沖淨。",
+                        "雞肉、薑片、紅棗（剪一刀）、香菇、清水與米酒入鍋。",
+                        "電鍋外鍋 2 杯水燉煮（或瓦斯爐小火加蓋燉 35 分鐘）。",
+                        "起鍋前 10 分鐘放黑木耳與枸杞續煮，加海鹽調味撈除浮油即可。"
+                    ],
+                    tip: "冬季冷風跑完喉嚨乾癢，可另煮「銀耳蓮子燉雪梨」潤肺保水。"
+                }
+            ],
+            convenienceCombos: [
+                { id: "cc1", timing: "平日下班練跑前 1.5–2 小時", comboA: "烤地瓜（中小條）＋ 無糖豆漿 1 瓶", comboB: "鮭魚／鮪魚御飯糰 1 顆 ＋ 香蕉 1 根", warn: "避開炸雞排、奶油麵包、奶酥吐司等高脂難消化品項。" },
+                { id: "cc2", timing: "賽前一晚外宿低渣晚餐", comboA: "日式烏龍麵／親子丼（非辣非炸）＋ 茶碗蒸 ＋ 運動飲料", comboB: "白飯便當（烤雞腿／照燒雞，少高纖配菜）＋ 100% 果汁", warn: "切勿買生菜沙拉、麻婆豆腐、大份量關東煮竹筍或菇類。" },
+                { id: "cc3", timing: "比賽當日賽前 2–3 小時早餐", comboA: "原味貝果或白吐司 ＋ 香蕉 1 根 ＋ 溫無糖豆漿或黑咖啡（習慣者）", comboB: "鹽飯糰／肉鬆飯糰 1–2 顆 ＋ 能量果凍飲 ＋ 溫開水", warn: "前一晚就先買好放飯店房間，避免清晨買不到。" },
+                { id: "cc4", timing: "完賽後 30–60 分鐘黃金窗", comboA: "巧克力牛奶 1 瓶（經典 3:1 碳蛋比）＋ 香蕉 1 根", comboB: "高蛋白無糖豆漿 1 瓶 ＋ 烤地瓜或御飯糰 1 顆 ＋ 運動飲料", warn: "天熱出汗多務必搭配電解質飲或喝超商熱味噌湯補鈉。" }
+            ],
+            hydrationTips: [
+                { id: "hy1", title: "尿液顏色自我檢視", content: "理想狀態為「淡檸檬黃色」。深黃或茶色代表缺水；完全透明無色且頻尿代表喝過多純水缺電解質，應改補含鈉飲品。" },
+                { id: "hy2", title: "出汗率與賽後補水公式", content: "練跑前後各量體重，每少 1 公斤約流失 1000 ml 汗水；賽後 2–4 小時建議分次補回流失重量的 125%–150% 含電解質液體。" },
+                { id: "hy3", title: "賽中補水原則", content: "切勿一次猛灌大量純水，採「少量多次、逢水站必補」（每 15–20 分鐘約 150–200 ml），交替喝白開水與運動飲料防低血鈉。" }
+            ],
+            checklist72h: [
+                { id: "ck1", time: "賽前 72 小時", text: "開始提高精緻碳水比例（白飯、麵條、吐司、果汁），並略減油脂攝取", checked: false },
+                { id: "ck2", time: "賽前 72–24 小時", text: "每日均勻補水，確認尿液維持在淡檸檬黃色", checked: false },
+                { id: "ck3", time: "賽前 24 小時", text: "全面暫停生菜沙拉、麻辣、油炸、生食與高產氣豆類／蔬菜", checked: false },
+                { id: "ck4", time: "賽前一晚", text: "確認賽前早餐食材（皆已於平時練跑測試過無腸胃不適）並提前備妥", checked: false },
+                { id: "ck5", time: "賽前一晚", text: "晚餐於睡前 3 小時吃完，避免過飽影響賽前睡眠品質", checked: false },
+                { id: "ck6", time: "比賽當日清晨", text: "起跑前 2.5–3 小時吃完賽前早餐，並預留充足時間排空腸胃", checked: false },
+                { id: "ck7", time: "比賽當日寄物前", text: "準備好完賽後 30 分鐘內的「碳水＋蛋白」補給品置於寄物袋中", checked: false }
+            ]
+        };
+
+        // =====================================================================
+        // ===== 共用元件：雲端連線狀態 + 編輯／儲存按鈕組 =====
+        // =====================================================================
+        const SyncBadge = () => {
+            const [connected, setConnected] = useState(false);
+            useEffect(() => {
+                if (!firebaseReady || !db) return;
+                const ref = db.ref(".info/connected");
+                const onConn = (s) => setConnected(s.val() === true);
+                ref.on("value", onConn);
+                return () => ref.off("value", onConn);
+            }, []);
+            return (
+                <span className={`text-xs font-bold px-3 py-1 rounded-full ${connected ? "bg-[#E0F0EC] text-[#2B6E5D]" : "bg-[#E4EFF7] text-[#5D7285]"}`}>
+                    {connected ? "🟢 雲端即時同步中" : "⚪ 單機／連線中"}
+                </span>
+            );
+        };
+
+        const EditBtn = ({ onClick, label = "編輯" }) => (
+            <button
+                onClick={onClick}
+                title={label}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-[#E4EFF7] text-[#3B6E8C] hover:bg-[#3B6E8C] hover:text-white transition-colors flex-shrink-0"
+            >
+                <PencilIcon size={12} /> {label}
+            </button>
+        );
+
+        const SaveCancelBtns = ({ onSave, onCancel }) => (
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+                <button
+                    onClick={onSave}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-[#3B6E8C] text-white hover:bg-[#2C5670] shadow-sm transition-colors"
+                >
+                    <SaveIcon size={12} /> 儲存
+                </button>
+                <button
+                    onClick={onCancel}
+                    className="px-2.5 py-1 rounded-full text-xs font-bold bg-[#EBF1F6] text-[#5D7285] hover:bg-[#DCE7F2] transition-colors"
+                >
+                    取消
+                </button>
+            </div>
+        );
+
+        // ===== 可編輯食譜卡片 =====
+        const EditableRecipeCard = ({ recipe, onSave, onDelete, checkedMap, toggleCheck }) => {
+            const [isOpen, setIsOpen] = useState(false);
+            const [editing, setEditing] = useState(false);
+            const [draft, setDraft] = useState(null);
+
+            const startEdit = (e) => {
+                e.stopPropagation();
+                setIsOpen(true);
+                setDraft({
+                    ...recipe,
+                    ingredientsText: (recipe.ingredients || []).join("\n"),
+                    seasoningsText: (recipe.seasonings || []).join("\n"),
+                    stepsText: (recipe.steps || []).join("\n")
+                });
+                setEditing(true);
+            };
+
+            const handleSave = () => {
+                onSave({
+                    ...recipe,
+                    name: draft.name,
+                    tag: draft.tag,
+                    meta: draft.meta,
+                    highlight: draft.highlight,
+                    ingredients: draft.ingredientsText.split("\n").map(s => s.trim()).filter(Boolean),
+                    seasonings: draft.seasoningsText.split("\n").map(s => s.trim()).filter(Boolean),
+                    steps: draft.stepsText.split("\n").map(s => s.trim()).filter(Boolean),
+                    tip: draft.tip
+                });
+                setEditing(false);
+            };
+
+            const allIngs = [...(recipe.ingredients || []), ...(recipe.seasonings || [])];
+            const doneCount = allIngs.filter((_, i) => checkedMap[`${recipe.id}-i-${i}`]).length;
+
+            return (
+                <div className="rounded-3xl bg-white border border-[#DCE7F2] shadow-sm overflow-hidden transition-all">
+                    {/* 卡片標題列 */}
+                    <div
+                        onClick={() => !editing && setIsOpen(!isOpen)}
+                        className="p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#F7FAFD] transition-colors"
+                    >
+                        <div className="flex items-center gap-3 min-w-0">
+                            <span className="flex-shrink-0 w-9 h-9 rounded-2xl bg-[#E4EFF7] text-[#3B6E8C] font-extrabold text-sm flex items-center justify-center">
+                                {recipe.num}
+                            </span>
+                            <div className="min-w-0">
+                                <div className="font-bold text-[#243442] text-base sm:text-lg truncate flex items-center gap-2">
+                                    {recipe.name}
+                                    <span className="hidden sm:inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EDF5FA] text-[#3B6E8C]">{recipe.tag}</span>
+                                </div>
+                                <div className="text-xs text-[#5D7285] truncate">{recipe.meta}</div>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                            {doneCount > 0 && !editing && (
+                                <span className="hidden sm:inline-block text-xs font-bold px-2.5 py-1 rounded-full bg-[#E0F0EC] text-[#2B6E5D]">
+                                    已備 {doneCount}/{allIngs.length}
+                                </span>
+                            )}
+                            {!editing ? (
+                                <>
+                                    <EditBtn onClick={startEdit} />
+                                    <span className="text-[#8CA3B8] text-xs font-bold pl-1">{isOpen ? "▲" : "▼"}</span>
+                                </>
+                            ) : (
+                                <SaveCancelBtns onSave={handleSave} onCancel={() => setEditing(false)} />
+                            )}
+                        </div>
+                    </div>
+
+                    {/* 展開內容區 */}
+                    {isOpen && (
+                        <div className="px-4 sm:px-6 pb-6 pt-3 border-t border-dashed border-[#DCE7F2] bg-[#F7FAFD]/70 space-y-4">
+                            {editing ? (
+                                <div className="space-y-3 text-sm">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <label className="block">
+                                            <span className="text-xs font-bold text-[#5D7285]">食譜名稱</span>
+                                            <input value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl bg-white border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none font-bold" />
+                                        </label>
+                                        <label className="block">
+                                            <span className="text-xs font-bold text-[#5D7285]">定位標籤</span>
+                                            <input value={draft.tag} onChange={e => setDraft({ ...draft, tag: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl bg-white border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none" />
+                                        </label>
+                                    </div>
+                                    <label className="block">
+                                        <span className="text-xs font-bold text-[#5D7285]">份量、時間與營養資訊</span>
+                                        <input value={draft.meta} onChange={e => setDraft({ ...draft, meta: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl bg-white border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none" />
+                                    </label>
+                                    <label className="block">
+                                        <span className="text-xs font-bold text-[#5D7285]">營養定位與調理亮點</span>
+                                        <textarea rows={2} value={draft.highlight} onChange={e => setDraft({ ...draft, highlight: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl bg-white border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none" />
+                                    </label>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        <label className="block">
+                                            <span className="text-xs font-bold text-[#3B6E8C]">主食材（每行一項）</span>
+                                            <textarea rows={5} value={draft.ingredientsText} onChange={e => setDraft({ ...draft, ingredientsText: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl bg-white border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none" />
+                                        </label>
+                                        <label className="block">
+                                            <span className="text-xs font-bold text-[#3B6E8C]">調味料（每行一項）</span>
+                                            <textarea rows={5} value={draft.seasoningsText} onChange={e => setDraft({ ...draft, seasoningsText: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl bg-white border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none" />
+                                        </label>
+                                    </div>
+                                    <label className="block">
+                                        <span className="text-xs font-bold text-[#5D7285]">詳細作法（每行一步）</span>
+                                        <textarea rows={5} value={draft.stepsText} onChange={e => setDraft({ ...draft, stepsText: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl bg-white border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none" />
+                                    </label>
+                                    <label className="block">
+                                        <span className="text-xs font-bold text-[#5D7285]">跑者備餐與替換小撇步</span>
+                                        <textarea rows={2} value={draft.tip} onChange={e => setDraft({ ...draft, tip: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl bg-white border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none" />
+                                    </label>
+                                    <div className="flex justify-between items-center pt-2">
+                                        <button onClick={() => { if (confirm(`確定要刪除「${recipe.name}」嗎？`)) onDelete(recipe.id); }} className="text-xs font-bold text-red-400 hover:text-red-600">🗑️ 刪除此食譜</button>
+                                        <SaveCancelBtns onSave={handleSave} onCancel={() => setEditing(false)} />
+                                    </div>
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="p-3.5 rounded-2xl bg-[#E4EFF7]/60 text-sm text-[#2C4A5E] leading-relaxed">
+                                        ✨ <strong>營養亮點：</strong>{recipe.highlight}
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div className="p-4 rounded-2xl bg-white border border-[#DCE7F2] space-y-2">
+                                            <div className="text-xs font-bold text-[#3B6E8C]">🥗 主食材（點擊打勾備料）</div>
+                                            {(recipe.ingredients || []).map((ing, i) => {
+                                                const k = `${recipe.id}-i-${i}`;
+                                                const done = !!checkedMap[k];
+                                                return (
+                                                    <div key={k} onClick={() => toggleCheck(k)} className="flex items-start gap-2 text-sm cursor-pointer">
+                                                        <CheckBox checked={done} onClick={(e) => { e.stopPropagation(); toggleCheck(k); }} />
+                                                        <span className={done ? "line-through text-[#8CA3B8]" : "text-[#243442]"}>{ing}</span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                        <div className="p-4 rounded-2xl bg-white border border-[#DCE7F2] space-y-2">
+                                            <div className="text-xs font-bold text-[#2B6E5D]">🧂 調味料</div>
+                                            {(recipe.seasonings || []).map((sea, i) => {
+                                                const k = `${recipe.id}-i-${(recipe.ingredients || []).length + i}`;
+                                                const done = !!checkedMap[k];
+                                                return (
+                                                    <div key={k} onClick={() => toggleCheck(k)} className="flex items-start gap-2 text-sm cursor-pointer">
+                                                        <CheckBox checked={done} onClick={(e) => { e.stopPropagation(); toggleCheck(k); }} />
+                                                        <span className={done ? "line-through text-[#8CA3B8]" : "text-[#243442]"}>{sea}</span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <div className="text-xs font-bold text-[#5D7285]">👩‍🍳 詳細作法</div>
+                                        {(recipe.steps || []).map((st, idx) => (
+                                            <div key={idx} className="flex gap-2.5 text-sm text-[#243442] bg-white p-3 rounded-2xl border border-[#DCE7F2]">
+                                                <span className="flex-shrink-0 w-5 h-5 rounded-full bg-[#3B6E8C] text-white text-xs font-bold flex items-center justify-center mt-0.5">{idx + 1}</span>
+                                                <span className="leading-relaxed">{st}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="p-3.5 rounded-2xl bg-[#EEF6F4] border border-[#CBE2DC] text-sm text-[#2B584C]">
+                                        💡 <strong>跑者小撇步：</strong>{recipe.tip}
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // ===== 通用：可編輯卡片（用於原則、時間軸、紅綠燈、營養素等）=====
+        const EditableInfoCard = ({ item, fields, onSave, badgeClass = "bg-[#E4EFF7] text-[#3B6E8C]", cardClass = "bg-[#F7FAFD] border-[#DCE7F2]" }) => {
+            const [editing, setEditing] = useState(false);
+            const [draft, setDraft] = useState(null);
+
+            const start = () => { setDraft({ ...item }); setEditing(true); };
+            const save = () => { onSave(draft); setEditing(false); };
+
+            if (editing) {
+                return (
+                    <div className="p-4 rounded-2xl bg-white border-2 border-[#3B6E8C]/40 shadow-sm space-y-2.5">
+                        {fields.map(f => (
+                            <label key={f.key} className="block">
+                                <span className="text-xs font-bold text-[#5D7285]">{f.label}</span>
+                                {f.multiline ? (
+                                    <textarea rows={2} value={draft[f.key] || ""} onChange={e => setDraft({ ...draft, [f.key]: e.target.value })} className="mt-1 w-full text-sm px-3 py-1.5 rounded-xl bg-[#F7FAFD] border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none" />
+                                ) : (
+                                    <input value={draft[f.key] || ""} onChange={e => setDraft({ ...draft, [f.key]: e.target.value })} className="mt-1 w-full text-sm px-3 py-1.5 rounded-xl bg-[#F7FAFD] border border-[#C3D7E8] focus:border-[#3B6E8C] outline-none font-bold" />
+                                )}
+                            </label>
+                        ))}
+                        <div className="flex justify-end pt-1">
+                            <SaveCancelBtns onSave={save} onCancel={() => setEditing(false)} />
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className={`p-4 rounded-2xl border space-y-1.5 transition-all ${cardClass}`}>
+                    <div className="flex items-start justify-between gap-2">
+                        <div className="font-bold text-[#243442] text-sm sm:text-base">{item[fields[0].key]}</div>
+                        <EditBtn onClick={start} />
+                    </div>
+                    {fields.slice(1).map(f => (
+                        <div key={f.key} className="text-xs sm:text-sm text-[#4A5E70] leading-relaxed">
+                            {f.showLabel && <span className={`inline-block font-bold text-[11px] px-2 py-0.5 rounded-md mr-1.5 ${badgeClass}`}>{f.label}</span>}
+                            {item[f.key]}
+                        </div>
+                    ))}
+                </div>
+            );
+        };
+
+        // =====================================================================
+        // ===== 主程式 =====
+        // =====================================================================
+        function App() {
+            const [data, setData] = useCloudState("guideData", DEFAULT_DATA);
+            const [checkedMap, setCheckedMap] = useCloudState("checkedMap", {});
+            const [activeTab, setActiveTab] = useState("overview");
+            const [editingHeader, setEditingHeader] = useState(false);
+            const [headerDraft, setHeaderDraft] = useState(null);
+            const [newCheckText, setNewCheckText] = useState("");
+            const [newCheckTime, setNewCheckTime] = useState("賽前準備");
+
+            const safeData = { ...DEFAULT_DATA, ...(data || {}) };
+            const toggleCheck = (k) => setCheckedMap(prev => ({ ...(prev || {}), [k]: !(prev && prev[k]) }));
+
+            // 更新陣列中某一項的通用函式
+            const updateListItem = (listKey, updatedItem) => {
+                setData(prev => {
+                    const base = { ...DEFAULT_DATA, ...(prev || {}) };
+                    return {
+                        ...base,
+                        [listKey]: (base[listKey] || []).map(x => x.id === updatedItem.id ? updatedItem : x)
+                    };
+                });
+            };
+
+            const deleteRecipe = (recId) => {
+                setData(prev => {
+                    const base = { ...DEFAULT_DATA, ...(prev || {}) };
+                    return { ...base, recipes: (base.recipes || []).filter(r => r.id !== recId) };
+                });
+            };
+
+            const addRecipe = (stage) => {
+                const count = (safeData.recipes || []).length + 1;
+                const newRec = {
+                    id: `rec-${Date.now()}`,
+                    num: String(count).padStart(2, "0"),
+                    stage,
+                    tag: "自訂食譜",
+                    name: "新食譜（點擊右側筆圖示編輯）",
+                    meta: "1 人份 ｜ 約 20 分鐘",
+                    highlight: "輸入這道料理的營養亮點…",
+                    ingredients: ["主食材 1"],
+                    seasonings: ["調味料 1"],
+                    steps: ["步驟 1"],
+                    tip: "備餐小撇步…"
+                };
+                setData(prev => {
+                    const base = { ...DEFAULT_DATA, ...(prev || {}) };
+                    return { ...base, recipes: [...(base.recipes || []), newRec] };
+                });
+            };
+
+            const toggleChecklist72h = (id) => {
+                setData(prev => {
+                    const base = { ...DEFAULT_DATA, ...(prev || {}) };
+                    return {
+                        ...base,
+                        checklist72h: (base.checklist72h || []).map(c => c.id === id ? { ...c, checked: !c.checked } : c)
+                    };
+                });
+            };
+
+            const addChecklist72h = () => {
+                if (!newCheckText.trim()) return;
+                setData(prev => {
+                    const base = { ...DEFAULT_DATA, ...(prev || {}) };
+                    return {
+                        ...base,
+                        checklist72h: [...(base.checklist72h || []), { id: `ck-${Date.now()}`, time: newCheckTime.trim() || "賽前", text: newCheckText.trim(), checked: false }]
+                    };
+                });
+                setNewCheckText("");
+            };
+
+            const deleteChecklist72h = (id) => {
+                setData(prev => {
+                    const base = { ...DEFAULT_DATA, ...(prev || {}) };
+                    return { ...base, checklist72h: (base.checklist72h || []).filter(c => c.id !== id) };
+                });
+            };
+
+            const handleReset = () => {
+                if (confirm("確定要將所有文字與食譜恢復為初始預設內容嗎？（這也會同步覆蓋雲端資料）")) {
+                    setData(DEFAULT_DATA);
+                    setCheckedMap({});
+                }
+            };
+
+            const tabs = [
+                { id: "overview", label: "📘 總覽與營養素" },
+                { id: "training", label: "🏃 平時訓練 (5)" },
+                { id: "pre", label: "⚡ 賽前備戰 (4)" },
+                { id: "post", label: "🛁 賽後修復 (5)" },
+                { id: "appendix", label: "🏪 超商與檢核" },
+            ];
+
+            const stageRecipes = (stage) => (safeData.recipes || []).filter(r => r.stage === stage);
+
+            return (
+                <div className="min-h-screen py-8 px-4 blue-scrollbar">
+                    <div className="max-w-4xl mx-auto space-y-6">
+                        {/* 頂部狀態列 */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <SyncBadge />
+                            <span className="text-xs text-[#5D7285] font-medium">點擊各區塊右上角 ✏️ 即可編輯並儲存至雲端</span>
+                        </div>
+
+                        {/* 可編輯大標題區 */}
+                        <header className="p-6 rounded-3xl bg-gradient-to-br from-[#3B6E8C] to-[#5289AD] text-white shadow-md relative">
+                            {editingHeader ? (
+                                <div className="space-y-3 text-[#243442]">
+                                    <input value={headerDraft.badge} onChange={e => setHeaderDraft({ ...headerDraft, badge: e.target.value })} className="w-full text-xs px-3 py-1.5 rounded-xl bg-white/95 outline-none font-bold" />
+                                    <input value={headerDraft.title} onChange={e => setHeaderDraft({ ...headerDraft, title: e.target.value })} className="w-full text-xl px-3 py-2 rounded-xl bg-white/95 outline-none font-black" />
+                                    <textarea rows={2} value={headerDraft.subtitle} onChange={e => setHeaderDraft({ ...headerDraft, subtitle: e.target.value })} className="w-full text-sm px-3 py-2 rounded-xl bg-white/95 outline-none" />
+                                    <div className="flex justify-end">
+                                        <SaveCancelBtns
+                                            onSave={() => { setData(prev => ({ ...DEFAULT_DATA, ...(prev || {}), header: headerDraft })); setEditingHeader(false); }}
+                                            onCancel={() => setEditingHeader(false)}
+                                        />
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="text-center space-y-2">
+                                    <button
+                                        onClick={() => { setHeaderDraft({ ...safeData.header }); setEditingHeader(true); }}
+                                        className="absolute top-4 right-4 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-white/20 hover:bg-white/30 text-white transition-colors"
+                                    >
+                                        <PencilIcon size={12} /> 編輯標題
+                                    </button>
+                                    <div className="inline-block text-[11px] font-bold tracking-widest px-3 py-0.5 rounded-full bg-white/20">
+                                        {safeData.header.badge}
+                                    </div>
+                                    <h1 className="text-2xl sm:text-4xl font-black tracking-tight">{safeData.header.title}</h1>
+                                    <p className="text-xs sm:text-sm text-[#E4EFF7] max-w-2xl mx-auto leading-relaxed">{safeData.header.subtitle}</p>
+                                </div>
+                            )}
+                        </header>
+
+                        {/* 主分頁導覽 */}
+                        <nav className="flex gap-2 overflow-x-auto pb-1 justify-start sm:justify-center blue-scrollbar">
+                            {tabs.map(t => (
+                                <button
+                                    key={t.id}
+                                    onClick={() => setActiveTab(t.id)}
+                                    className={`flex-shrink-0 px-4 py-2.5 rounded-2xl text-sm font-bold transition-all ${activeTab === t.id ? "bg-[#243442] text-white shadow-md" : "bg-white text-[#5D7285] border border-[#DCE7F2] hover:bg-[#E4EFF7]"}`}
+                                >
+                                    {t.label}
+                                </button>
+                            ))}
+                        </nav>
+
+                        {/* ================= 分頁 1：總覽與營養素 ================= */}
+                        {activeTab === "overview" && (
+                            <div className="space-y-6">
+                                <section className="p-6 rounded-3xl bg-white border border-[#DCE7F2] shadow-sm space-y-4">
+                                    <h2 className="text-xl font-bold text-[#243442]">📊 1.1 三大階段營養策略總覽</h2>
+                                    <div className="space-y-3">
+                                        {(safeData.stages || []).map(st => (
+                                            <EditableInfoCard
+                                                key={st.id}
+                                                item={st}
+                                                onSave={(u) => updateListItem("stages", u)}
+                                                fields={[
+                                                    { key: "name", label: "階段名稱" },
+                                                    { key: "goal", label: "核心目標", showLabel: true, multiline: true },
+                                                    { key: "carb", label: "碳水建議", showLabel: true, multiline: true },
+                                                    { key: "protein", label: "蛋白建議", showLabel: true, multiline: true },
+                                                    { key: "fatFiber", label: "脂肪與纖維", showLabel: true, multiline: true }
+                                                ]}
+                                            />
+                                        ))}
+                                    </div>
+                                </section>
+
+                                <section className="p-6 rounded-3xl bg-white border border-[#DCE7F2] shadow-sm space-y-4">
+                                    <h2 className="text-xl font-bold text-[#243442]">🧬 1.2 跑者 7 大核心營養素速查表</h2>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        {(safeData.nutrients || []).map(n => (
+                                            <EditableInfoCard
+                                                key={n.id}
+                                                item={n}
+                                                onSave={(u) => updateListItem("nutrients", u)}
+                                                fields={[
+                                                    { key: "name", label: "關鍵營養素" },
+                                                    { key: "func", label: "生理功能", showLabel: true, multiline: true },
+                                                    { key: "foods", label: "推薦食材", showLabel: true, multiline: true },
+                                                    { key: "tip", label: "搭配要點", showLabel: true, multiline: true }
+                                                ]}
+                                            />
+                                        ))}
+                                    </div>
+                                </section>
+                            </div>
+                        )}
+
+                        {/* ================= 分頁 2：平時訓練期 ================= */}
+                        {activeTab === "training" && (
+                            <div className="space-y-6">
+                                <section className="p-6 rounded-3xl bg-white border border-[#DCE7F2] shadow-sm space-y-4">
+                                    <h2 className="text-xl font-bold text-[#243442]">🍽️ 2.1 訓練期飲食原則與餐盤比例</h2>
+                                    <div className="space-y-3">
+                                        {(safeData.trainingPrinciples || []).map(tp => (
+                                            <EditableInfoCard
+                                                key={tp.id}
+                                                item={tp}
+                                                onSave={(u) => updateListItem("trainingPrinciples", u)}
+                                                fields={[
+                                                    { key: "title", label: "原則標題" },
+                                                    { key: "content", label: "執行內容", multiline: true }
+                                                ]}
+                                            />
+                                        ))}
+                                    </div>
+                                </section>
+
+                                <section className="space-y-3">
+                                    <div className="flex items-center justify-between px-1">
+                                        <h2 className="text-xl font-bold text-[#243442]">🥗 2.2 平時訓練期精選食譜</h2>
+                                        <button onClick={() => addRecipe("training")} className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#3B6E8C] text-white hover:bg-[#2C5670]">＋ 新增食譜</button>
+                                    </div>
+                                    {stageRecipes("training").map(r => (
+                                        <EditableRecipeCard key={r.id} recipe={r} onSave={(u) => updateListItem("recipes", u)} onDelete={deleteRecipe} checkedMap={checkedMap || {}} toggleCheck={toggleCheck} />
+                                    ))}
+                                </section>
+                            </div>
+                        )}
+
+                        {/* ================= 分頁 3：賽前備戰 ================= */}
+                        {activeTab === "pre" && (
+                            <div className="space-y-6">
+                                <section className="p-6 rounded-3xl bg-white border border-[#DCE7F2] shadow-sm space-y-4">
+                                    <h2 className="text-xl font-bold text-[#243442]">⏱️ 3.1 賽前 7 天至開跑前飲食時間軸</h2>
+                                    <div className="space-y-3">
+                                        {(safeData.preTimeline || []).map(pt => (
+                                            <EditableInfoCard
+                                                key={pt.id}
+                                                item={pt}
+                                                onSave={(u) => updateListItem("preTimeline", u)}
+                                                fields={[
+                                                    { key: "time", label: "賽前時間點" },
+                                                    { key: "goal", label: "目標", showLabel: true },
+                                                    { key: "action", label: "執行做法", showLabel: true, multiline: true }
+                                                ]}
+                                            />
+                                        ))}
+                                    </div>
+                                </section>
+
+                                <section className="p-6 rounded-3xl bg-white border border-[#DCE7F2] shadow-sm space-y-4">
+                                    <h2 className="text-xl font-bold text-[#243442]">🚦 3.2 賽前 48 小時「紅綠燈」食材對照表</h2>
+                                    <div className="space-y-3">
+                                        {(safeData.trafficLight || []).map(tl => {
+                                            const styleMap = {
+                                                green: "bg-[#EEF6F2] border-[#CBE2D6]",
+                                                yellow: "bg-[#FDF8EC] border-[#EFE0B9]",
+                                                red: "bg-[#FCF0F0] border-[#F0D0D0]"
+                                            };
+                                            return (
+                                                <EditableInfoCard
+                                                    key={tl.id}
+                                                    item={tl}
+                                                    cardClass={styleMap[tl.level] || "bg-[#F7FAFD] border-[#DCE7F2]"}
+                                                    onSave={(u) => updateListItem("trafficLight", u)}
+                                                    fields={[
+                                                        { key: "title", label: "燈號標題" },
+                                                        { key: "foods", label: "具體食材", showLabel: true, multiline: true },
+                                                        { key: "reason", label: "原因說明", showLabel: true, multiline: true }
+                                                    ]}
+                                                />
+                                            );
+                                        })}
+                                    </div>
+                                </section>
+
+                                <section className="space-y-3">
+                                    <div className="flex items-center justify-between px-1">
+                                        <h2 className="text-xl font-bold text-[#243442]">🍚 3.3 跑馬拉松前蓄能食譜</h2>
+                                        <button onClick={() => addRecipe("pre")} className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#3B6E8C] text-white hover:bg-[#2C5670]">＋ 新增食譜</button>
+                                    </div>
+                                    {stageRecipes("pre").map(r => (
+                                        <EditableRecipeCard key={r.id} recipe={r} onSave={(u) => updateListItem("recipes", u)} onDelete={deleteRecipe} checkedMap={checkedMap || {}} toggleCheck={toggleCheck} />
+                                    ))}
+                                </section>
+                            </div>
+                        )}
+
+                        {/* ================= 分頁 4：賽後修復 ================= */}
+                        {activeTab === "post" && (
+                            <div className="space-y-6">
+                                <section className="p-6 rounded-3xl bg-white border border-[#DCE7F2] shadow-sm space-y-4">
+                                    <h2 className="text-xl font-bold text-[#243442]">🩹 4.1 賽後 0–72 小時分階段修復時間軸</h2>
+                                    <div className="space-y-3">
+                                        {(safeData.postTimeline || []).map(po => (
+                                            <EditableInfoCard
+                                                key={po.id}
+                                                item={po}
+                                                onSave={(u) => updateListItem("postTimeline", u)}
+                                                fields={[
+                                                    { key: "time", label: "賽後時間點" },
+                                                    { key: "goal", label: "修復目標", showLabel: true },
+                                                    { key: "action", label: "補給策略", showLabel: true, multiline: true }
+                                                ]}
+                                            />
+                                        ))}
+                                    </div>
+                                </section>
+
+                                <section className="space-y-3">
+                                    <div className="flex items-center justify-between px-1">
+                                        <h2 className="text-xl font-bold text-[#243442]">🍲 4.2 跑馬拉松後精選修復食譜</h2>
+                                        <button onClick={() => addRecipe("post")} className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#3B6E8C] text-white hover:bg-[#2C5670]">＋ 新增食譜</button>
+                                    </div>
+                                    {stageRecipes("post").map(r => (
+                                        <EditableRecipeCard key={r.id} recipe={r} onSave={(u) => updateListItem("recipes", u)} onDelete={deleteRecipe} checkedMap={checkedMap || {}} toggleCheck={toggleCheck} />
+                                    ))}
+                                </section>
+                            </div>
+                        )}
+
+                        {/* ================= 分頁 5：超商急救與檢核表 ================= */}
+                        {activeTab === "appendix" && (
+                            <div className="space-y-6">
+                                <section className="p-6 rounded-3xl bg-white border border-[#DCE7F2] shadow-sm space-y-4">
+                                    <h2 className="text-xl font-bold text-[#243442]">🏪 5.1 台灣便利商店（7-11／全家）急救組合</h2>
+                                    <div className="space-y-3">
+                                        {(safeData.convenienceCombos || []).map(cc => (
+                                            <EditableInfoCard
+                                                key={cc.id}
+                                                item={cc}
+                                                onSave={(u) => updateListItem("convenienceCombos", u)}
+                                                fields={[
+                                                    { key: "timing", label: "使用時機" },
+                                                    { key: "comboA", label: "黃金組合 A", showLabel: true },
+                                                    { key: "comboB", label: "黃金組合 B", showLabel: true },
+                                                    { key: "warn", label: "避雷提醒", showLabel: true, multiline: true }
+                                                ]}
+                                            />
+                                        ))}
+                                    </div>
+                                </section>
+
+                                <section className="p-6 rounded-3xl bg-white border border-[#DCE7F2] shadow-sm space-y-4">
+                                    <h2 className="text-xl font-bold text-[#243442]">💧 5.2 跑者水分與電解質簡易檢視法</h2>
+                                    <div className="space-y-3">
+                                        {(safeData.hydrationTips || []).map(hy => (
+                                            <EditableInfoCard
+                                                key={hy.id}
+                                                item={hy}
+                                                onSave={(u) => updateListItem("hydrationTips", u)}
+                                                fields={[
+                                                    { key: "title", label: "項目標題" },
+                                                    { key: "content", label: "說明內容", multiline: true }
+                                                ]}
+                                            />
+                                        ))}
+                                    </div>
+                                </section>
+
+                                <section className="p-6 rounded-3xl bg-white border border-[#DCE7F2] shadow-sm space-y-4">
+                                    <div className="flex items-center justify-between">
+                                        <h2 className="text-xl font-bold text-[#243442]">✅ 5.3 賽前 72 小時飲食檢核表</h2>
+                                        <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#E4EFF7] text-[#3B6E8C]">
+                                            已完成 {(safeData.checklist72h || []).filter(c => c.checked).length} / {(safeData.checklist72h || []).length}
+                                        </span>
+                                    </div>
+                                    <div className="space-y-2">
+                                        {(safeData.checklist72h || []).map(ck => (
+                                            <div key={ck.id} className={`flex items-start justify-between gap-3 p-3 rounded-2xl border transition-all ${ck.checked ? "bg-[#E0F0EC]/50 border-[#C2DFD7] opacity-75" : "bg-[#F7FAFD] border-[#DCE7F2]"}`}>
+                                                <div onClick={() => toggleChecklist72h(ck.id)} className="flex items-start gap-3 flex-grow cursor-pointer">
+                                                    <CheckBox checked={ck.checked} onClick={(e) => { e.stopPropagation(); toggleChecklist72h(ck.id); }} />
+                                                    <div>
+                                                        <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#E4EFF7] text-[#3B6E8C] mr-2">{ck.time}</span>
+                                                        <span className={`text-sm ${ck.checked ? "line-through text-[#7A90A3]" : "text-[#243442]"}`}>{ck.text}</span>
+                                                    </div>
+                                                </div>
+                                                <button onClick={() => deleteChecklist72h(ck.id)} title="刪除" className="text-[#B5C9DA] hover:text-red-400 text-xs font-bold px-1">✕</button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                                        <input value={newCheckTime} onChange={e => setNewCheckTime(e.target.value)} placeholder="時間點（如：賽前一天）" className="sm:w-36 text-sm px-3 py-2 rounded-xl bg-[#F7FAFD] border border-[#DCE7F2] focus:border-[#3B6E8C] outline-none" />
+                                        <input value={newCheckText} onChange={e => setNewCheckText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addChecklist72h(); }} placeholder="新增自訂檢核項目…" className="flex-grow text-sm px-3 py-2 rounded-xl bg-[#F7FAFD] border border-[#DCE7F2] focus:border-[#3B6E8C] outline-none" />
+                                        <button onClick={addChecklist72h} className="px-4 py-2 rounded-xl bg-[#3B6E8C] hover:bg-[#2C5670] text-white text-sm font-bold flex-shrink-0">新增</button>
+                                    </div>
+                                </section>
+                            </div>
+                        )}
+
+                        <footer className="text-center pt-4 pb-8 text-xs text-[#7A90A3] space-y-2">
+                            <div>吃對每一餐，穩定完賽不撞牆 🏃‍♂️💙</div>
+                            <button onClick={handleReset} className="underline hover:text-[#3B6E8C]">恢復預設內容</button>
+                        </footer>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
