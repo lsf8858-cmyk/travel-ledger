@@ -324,7 +324,7 @@
         }
 
         const DEFAULT_PEOPLE = [
-            { id: "me", name: "我", icon: "🙋" },
+            { id: "me", name: "我", icon: "🙋", locked: false },
         ];
         const PEOPLE_KEY = "people";
         const personDataKey = (personId) => personId === "me" ? "mapData" : `mapData-${personId}`;
@@ -971,17 +971,15 @@
                                     onClick={() => onSelect(p.id)}
                                     className={`flex-shrink-0 px-3.5 py-1.5 rounded-full font-bold text-xs sm:text-sm transition-all ${p.id === currentId ? "bg-gradient-to-r from-[#C98276] to-[#DDA18E] text-white shadow-sm" : "bg-[#FAF6F2] text-[#6E6056] hover:bg-[#F5E3DE]"}`}
                                 >
-                                    {p.icon} {p.name || "未命名"}
+                                    {p.icon} {p.name || "未命名"}{p.locked ? " 🔒" : ""}
                                 </button>
                             ))}
-                            {!locked && (
-                                <button
-                                    onClick={onAdd}
-                                    className="flex-shrink-0 px-3 py-1.5 rounded-full font-bold text-xs text-[#8C7D70] border border-dashed border-[#D6C7BC] hover:border-[#C98276] hover:text-[#C98276] transition-all"
-                                >
-                                    ＋ 新增旅人
-                                </button>
-                            )}
+                            <button
+                                onClick={onAdd}
+                                className="flex-shrink-0 px-3 py-1.5 rounded-full font-bold text-xs text-[#8C7D70] border border-dashed border-[#D6C7BC] hover:border-[#C98276] hover:text-[#C98276] transition-all"
+                            >
+                                ＋ 新增旅人
+                            </button>
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
                             <SyncBadge />
@@ -994,12 +992,6 @@
                                     👤 {user.displayName || user.email.split("@")[0]} · 登出
                                 </button>
                             )}
-                            <button
-                                onClick={onToggleLock}
-                                className={`px-3 py-1.5 rounded-full text-xs font-bold shadow-sm transition-all ${locked ? "bg-[#D4B475] text-white" : "bg-[#FAF6F2] text-[#6E6056] border border-[#E9DFD3] hover:bg-[#FAF3EE]"}`}
-                            >
-                                {locked ? "🔒 純瀏覽鎖定中" : "🔓 鎖定編輯（分享用）"}
-                            </button>
                             {!locked && (
                                 <button
                                     onClick={onAddCity}
@@ -1012,45 +1004,53 @@
                     </div>
 
                     {current && (
-                        <div className="flex flex-wrap items-center gap-2 text-xs pt-1 border-t border-dashed border-[#EFEAE4]">
-                            {!locked ? (
-                                <>
-                                    <span className="text-[#8C7D70] font-bold">目前檢視：</span>
-                                    <input
-                                        type="text"
-                                        value={current.icon}
-                                        onChange={(e) => onUpdate(current.id, { icon: e.target.value })}
-                                        aria-label="旅人圖示"
-                                        title="點擊更換圖示"
-                                        className="w-9 text-center text-base bg-[#FAF6F2] border border-[#E9E2DA] rounded-xl py-1 outline-none focus:border-[#C98276]"
-                                    />
-                                    <input
-                                        type="text"
-                                        value={current.name}
-                                        onChange={(e) => onUpdate(current.id, { name: e.target.value })}
-                                        placeholder="輸入名字"
-                                        aria-label="旅人名字"
-                                        className="w-28 px-2.5 py-1.5 bg-[#FAF6F2] border border-[#E9E2DA] rounded-xl font-bold text-[#3D3532] outline-none focus:border-[#C98276]"
-                                    />
-                                </>
-                            ) : (
-                                <span className="font-bold text-[#3D3532] px-1">目前檢視：{current.icon} {current.name || "未命名"}</span>
-                            )}
-                            <button
-                                onClick={() => onOpenNewTab(current.id)}
-                                className="px-3 py-1.5 rounded-xl bg-[#FAF6F2] text-[#6E6056] font-bold hover:bg-[#F5E3DE] transition-colors"
-                            >
-                                ↗️ 在新分頁開啟此人地圖
-                            </button>
-                            {!locked && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-dashed border-[#EFEAE4]">
+                            <div className="flex flex-wrap items-center gap-2">
+                                {!locked ? (
+                                    <>
+                                        <span className="text-[#8C7D70] font-bold">目前檢視：</span>
+                                        <input
+                                            type="text"
+                                            value={current.icon}
+                                            onChange={(e) => onUpdate(current.id, { icon: e.target.value })}
+                                            aria-label="旅人圖示"
+                                            title="點擊更換圖示"
+                                            className="w-9 text-center text-base bg-[#FAF6F2] border border-[#E9E2DA] rounded-xl py-1 outline-none focus:border-[#C98276]"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={current.name}
+                                            onChange={(e) => onUpdate(current.id, { name: e.target.value })}
+                                            placeholder="輸入名字"
+                                            aria-label="旅人名字"
+                                            className="w-28 px-2.5 py-1.5 bg-[#FAF6F2] border border-[#E9E2DA] rounded-xl font-bold text-[#3D3532] outline-none focus:border-[#C98276]"
+                                        />
+                                    </>
+                                ) : (
+                                    <span className="font-bold text-[#3D3532] px-1">目前檢視：{current.icon} {current.name || "未命名"}</span>
+                                )}
                                 <button
-                                    onClick={() => onDelete(current)}
-                                    disabled={people.length <= 1}
-                                    className="px-3 py-1.5 rounded-xl bg-[#FAF6F2] text-[#A89A8E] font-bold hover:bg-rose-50 hover:text-rose-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                                    onClick={() => onOpenNewTab(current.id)}
+                                    className="px-3 py-1.5 rounded-xl bg-[#FAF6F2] text-[#6E6056] font-bold hover:bg-[#F5E3DE] transition-colors"
                                 >
-                                    🗑️ 刪除此旅人
+                                    ↗️ 在新分頁開啟此人地圖
                                 </button>
-                            )}
+                                {!locked && (
+                                    <button
+                                        onClick={() => onDelete(current)}
+                                        disabled={people.length <= 1}
+                                        className="px-3 py-1.5 rounded-xl bg-[#FAF6F2] text-[#A89A8E] font-bold hover:bg-rose-50 hover:text-rose-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                                    >
+                                        🗑️ 刪除此旅人
+                                    </button>
+                                )}
+                            </div>
+                            <button
+                                onClick={onToggleLock}
+                                className={`px-3.5 py-1.5 rounded-full text-xs font-bold shadow-sm transition-all ${locked ? "bg-[#D4B475] text-white hover:bg-[#C2A060]" : "bg-[#FAF6F2] text-[#6E6056] border border-[#E9DFD3] hover:bg-[#FAF3EE]"}`}
+                            >
+                                {locked ? "🔒 此頁已鎖定（僅可瀏覽）" : "🔓 鎖定此頁編輯"}
+                            </button>
                         </div>
                     )}
                 </div>
@@ -1637,11 +1637,11 @@
         function AuthenticatedApp({ user, onSignOut }) {
             const [people, setPeople] = useCloudState(PEOPLE_KEY, DEFAULT_PEOPLE);
             const [hashId, setHashId] = useState(readHashPersonId());
-            const [locked, setLocked] = useState(false);
             const [openAddTrigger, setOpenAddTrigger] = useState(0);
 
             const list = Array.isArray(people) && people.length > 0 ? people : DEFAULT_PEOPLE;
             const current = list.find(p => p.id === hashId) || list[0];
+            const currentLocked = !!(current && current.locked);
 
             useEffect(() => {
                 const onHash = () => setHashId(readHashPersonId());
@@ -1662,7 +1662,7 @@
                 if (firebaseReady && db) {
                     db.ref(`${DB_ROOT}/${personDataKey(id)}`).set(cleanForFirebase(newPersonData)).catch(console.error);
                 }
-                setPeople(prev => [...(Array.isArray(prev) ? prev : DEFAULT_PEOPLE), { id, name, icon: icons[list.length % icons.length] }]);
+                setPeople(prev => [...(Array.isArray(prev) ? prev : DEFAULT_PEOPLE), { id, name, icon: icons[list.length % icons.length], locked: false }]);
                 selectPerson(id);
             };
 
@@ -1690,8 +1690,8 @@
                         <PeopleBar
                             people={list}
                             currentId={current.id}
-                            locked={locked}
-                            onToggleLock={() => setLocked(!locked)}
+                            locked={currentLocked}
+                            onToggleLock={() => updatePerson(current.id, { locked: !currentLocked })}
                             onSelect={selectPerson}
                             onAdd={addPerson}
                             onUpdate={updatePerson}
@@ -1706,7 +1706,7 @@
                             key={current.id}
                             person={current}
                             initialData={initialData}
-                            locked={locked}
+                            locked={currentLocked}
                             openAddTrigger={openAddTrigger}
                         />
 
