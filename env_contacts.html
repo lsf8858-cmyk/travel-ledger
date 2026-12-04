@@ -250,7 +250,7 @@
         // =====================================================================
         // ===== 單一聯絡人卡片（檢視 ＋ ✏️ 編輯 ＋ 💾 儲存 ＋ 一鍵複製）=====
         // =====================================================================
-        const ContactCard = ({ contact, locked, onSave, onDelete, onCopy }) => {
+        const ContactCard = ({ contact, locked, onSave, onDelete, onCopy, canMovePrev, canMoveNext, onMovePrev, onMoveNext, onMoveTop, isDragging, isDragOver, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd }) => {
             const [editing, setEditing] = useState(!!contact._isNew);
             const [draft, setDraft] = useState(() => ({ ...contact }));
 
@@ -355,11 +355,28 @@
             }
 
             return (
-                <div className="p-5 rounded-3xl bg-white border border-[#D7E3DB] hover:border-[#8BA896] shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-3">
+                <div
+                    draggable={!locked}
+                    onDragStart={onDragStart}
+                    onDragOver={onDragOver}
+                    onDragLeave={onDragLeave}
+                    onDrop={onDrop}
+                    onDragEnd={onDragEnd}
+                    className={`p-5 rounded-3xl bg-white border transition-all flex flex-col justify-between gap-3 ${
+                        isDragOver
+                            ? "border-[#4E6E5D] ring-2 ring-[#4E6E5D]/40 bg-[#F3F8F5] scale-[1.01] shadow-md"
+                            : "border-[#D7E3DB] hover:border-[#8BA896] shadow-sm hover:shadow-md"
+                    } ${isDragging ? "opacity-45 scale-[0.98]" : ""} ${!locked ? "cursor-grab active:cursor-grabbing" : ""}`}
+                >
                     <div className="space-y-2.5">
-                        {/* 頂部標籤與編輯鈕 */}
+                        {/* 頂部標籤與排序／編輯鈕 */}
                         <div className="flex items-start justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-1.5">
+                                {!locked && (
+                                    <span title="按住卡片可拖曳調整順序" className="text-[#9AB0A3] hover:text-[#4E6E5D] select-none font-bold text-xs px-0.5 leading-none">
+                                        ⋮⋮
+                                    </span>
+                                )}
                                 <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${catInfo.badgeBg}`}>
                                     {catInfo.icon} {catInfo.label}
                                 </span>
@@ -370,13 +387,39 @@
                                 )}
                             </div>
                             {!locked && (
-                                <button
-                                    onClick={startEdit}
-                                    title="編輯聯絡資訊"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-[#E5EFE8] text-[#3D594A] hover:bg-[#4E6E5D] hover:text-white transition-colors flex-shrink-0"
-                                >
-                                    <PencilIcon size={11} /> 編輯
-                                </button>
+                                <div className="flex items-center gap-1 flex-shrink-0">
+                                    <button
+                                        onClick={onMoveTop}
+                                        disabled={!canMovePrev}
+                                        title="移到最前面"
+                                        className="w-6 h-6 rounded-full text-[11px] font-bold bg-[#F3F6F3] text-[#5C6F63] hover:bg-[#4E6E5D] hover:text-white disabled:opacity-25 disabled:pointer-events-none transition-colors flex items-center justify-center"
+                                    >
+                                        ⤒
+                                    </button>
+                                    <button
+                                        onClick={onMovePrev}
+                                        disabled={!canMovePrev}
+                                        title="往前移一格"
+                                        className="w-6 h-6 rounded-full text-[11px] font-bold bg-[#F3F6F3] text-[#5C6F63] hover:bg-[#4E6E5D] hover:text-white disabled:opacity-25 disabled:pointer-events-none transition-colors flex items-center justify-center"
+                                    >
+                                        ◀
+                                    </button>
+                                    <button
+                                        onClick={onMoveNext}
+                                        disabled={!canMoveNext}
+                                        title="往後移一格"
+                                        className="w-6 h-6 rounded-full text-[11px] font-bold bg-[#F3F6F3] text-[#5C6F63] hover:bg-[#4E6E5D] hover:text-white disabled:opacity-25 disabled:pointer-events-none transition-colors flex items-center justify-center"
+                                    >
+                                        ▶
+                                    </button>
+                                    <button
+                                        onClick={startEdit}
+                                        title="編輯聯絡資訊"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-[#E5EFE8] text-[#3D594A] hover:bg-[#4E6E5D] hover:text-white transition-colors"
+                                    >
+                                        <PencilIcon size={11} /> 編輯
+                                    </button>
+                                </div>
                             )}
                         </div>
 
@@ -456,6 +499,8 @@
             const [editingHeader, setEditingHeader] = useState(false);
             const [headerDraft, setHeaderDraft] = useState(null);
             const [toast, setToast] = useState("");
+            const [draggingId, setDraggingId] = useState(null);
+            const [dragOverId, setDragOverId] = useState(null);
 
             const safeData = {
                 header: { ...DEFAULT_DATA.header, ...(data && data.header ? data.header : {}) },
@@ -530,6 +575,32 @@
                     };
                 });
                 showToast("🗑️ 已刪除聯絡資訊");
+            };
+
+            const reorderContacts = (sourceId, targetId) => {
+                if (!sourceId || !targetId || sourceId === targetId) return;
+                setData(prev => {
+                    const base = prev || DEFAULT_DATA;
+                    const list = Array.isArray(base.contacts) ? [...base.contacts] : [];
+                    const fromIdx = list.findIndex(c => c.id === sourceId);
+                    const toIdx = list.findIndex(c => c.id === targetId);
+                    if (fromIdx === -1 || toIdx === -1) return base;
+                    const [moved] = list.splice(fromIdx, 1);
+                    list.splice(toIdx, 0, moved);
+                    return { ...base, contacts: list };
+                });
+                showToast("↕️ 已更新排列順序並同步至雲端");
+            };
+
+            const moveRelativeInFiltered = (filteredIdx, delta) => {
+                const targetIdx = filteredIdx + delta;
+                if (targetIdx < 0 || targetIdx >= filtered.length) return;
+                reorderContacts(filtered[filteredIdx].id, filtered[targetIdx].id);
+            };
+
+            const moveToTopInFiltered = (filteredIdx) => {
+                if (filteredIdx <= 0 || filtered.length === 0) return;
+                reorderContacts(filtered[filteredIdx].id, filtered[0].id);
             };
 
             const addContact = () => {
@@ -720,7 +791,7 @@
                                     找不到符合條件的聯絡資訊 🌿
                                 </div>
                             )}
-                            {filtered.map(contact => (
+                            {filtered.map((contact, idx) => (
                                 <ContactCard
                                     key={contact.id}
                                     contact={contact}
@@ -728,13 +799,46 @@
                                     onSave={saveContact}
                                     onDelete={deleteContact}
                                     onCopy={handleCopy}
+                                    canMovePrev={idx > 0}
+                                    canMoveNext={idx < filtered.length - 1}
+                                    onMovePrev={() => moveRelativeInFiltered(idx, -1)}
+                                    onMoveNext={() => moveRelativeInFiltered(idx, 1)}
+                                    onMoveTop={() => moveToTopInFiltered(idx)}
+                                    isDragging={draggingId === contact.id}
+                                    isDragOver={dragOverId === contact.id && draggingId !== contact.id}
+                                    onDragStart={(e) => {
+                                        setDraggingId(contact.id);
+                                        e.dataTransfer.effectAllowed = "move";
+                                        try { e.dataTransfer.setData("text/plain", contact.id); } catch {}
+                                    }}
+                                    onDragOver={(e) => {
+                                        e.preventDefault();
+                                        e.dataTransfer.dropEffect = "move";
+                                        if (dragOverId !== contact.id) setDragOverId(contact.id);
+                                    }}
+                                    onDragLeave={() => {
+                                        if (dragOverId === contact.id) setDragOverId(null);
+                                    }}
+                                    onDrop={(e) => {
+                                        e.preventDefault();
+                                        const srcId = draggingId || (e.dataTransfer && e.dataTransfer.getData("text/plain"));
+                                        if (srcId && srcId !== contact.id) {
+                                            reorderContacts(srcId, contact.id);
+                                        }
+                                        setDraggingId(null);
+                                        setDragOverId(null);
+                                    }}
+                                    onDragEnd={() => {
+                                        setDraggingId(null);
+                                        setDragOverId(null);
+                                    }}
                                 />
                             ))}
                         </main>
 
                         {/* 底部備份與還原工具列 */}
                         <footer className="p-5 rounded-3xl bg-white/80 border border-[#D7E3DB] flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B7B71]">
-                            <div>共收錄 <strong>{safeData.contacts.length}</strong> 筆聯絡資訊（目前顯示 {filtered.length} 筆）· 點擊電話／信箱可直接撥打、寄信或一鍵複製</div>
+                            <div>共收錄 <strong>{safeData.contacts.length}</strong> 筆聯絡資訊（目前顯示 {filtered.length} 筆）· 可直接拖曳卡片或點 ⤒ ◀ ▶ 自訂排序，點擊電話／信箱可撥打或一鍵複製</div>
                             <div className="flex flex-wrap items-center gap-2">
                                 <button onClick={exportJson} className="px-3 py-1.5 rounded-xl bg-[#E5EFE8] text-[#3D594A] font-bold hover:bg-[#D5E6DA]">
                                     ⬇️ 匯出備份
