@@ -64,6 +64,11 @@
 
         const DB_ROOT = "envContactsDirectory";
 
+        // ===== 固定帳密登入設定 =====
+        const AUTH_USER = "ylinairgroup";
+        const AUTH_PASS = "sinotechengylingroup";
+        const AUTH_STORAGE_KEY = "envcontacts-auth-ok";
+
         let db = null;
         let firebaseReady = false;
         try {
@@ -488,9 +493,97 @@
         };
 
         // =====================================================================
-        // ===== 主程式 =====
+        // ===== 固定帳密登入畫面 =====
         // =====================================================================
-        function App() {
+        const LoginScreen = ({ onSuccess }) => {
+            const [username, setUsername] = useState("");
+            const [password, setPassword] = useState("");
+            const [showPass, setShowPass] = useState(false);
+            const [error, setError] = useState("");
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                if (username.trim() === AUTH_USER && password === AUTH_PASS) {
+                    try { sessionStorage.setItem(AUTH_STORAGE_KEY, "1"); } catch {}
+                    onSuccess();
+                } else {
+                    setError("帳號或密碼錯誤，請重新確認後再試。");
+                }
+            };
+
+            return (
+                <div className="min-h-screen flex items-center justify-center p-4">
+                    <form onSubmit={handleSubmit} className="w-full max-w-md p-8 rounded-[2rem] bg-white border border-[#D7E3DB] shadow-xl space-y-6">
+                        <div className="text-center space-y-2">
+                            <div className="w-16 h-16 mx-auto rounded-3xl bg-gradient-to-br from-[#4E6E5D] to-[#6B8E78] text-white text-3xl flex items-center justify-center shadow-md">
+                                🌿
+                            </div>
+                            <div className="inline-block text-[11px] font-bold tracking-widest px-3 py-0.5 rounded-full bg-[#E5EFE8] text-[#3D594A]">
+                                ENVIRONMENTAL PROJECT DIRECTORY
+                            </div>
+                            <h1 className="text-2xl font-black text-[#25332B]">固定源專案聯絡名冊</h1>
+                            <p className="text-xs text-[#5C6F63]">
+                                請輸入專案專用帳號與密碼以檢視及編輯名冊
+                            </p>
+                        </div>
+
+                        <div className="space-y-3 text-sm">
+                            <label className="block">
+                                <span className="text-xs font-bold text-[#5C6F63]">帳號</span>
+                                <input
+                                    type="text"
+                                    value={username}
+                                    onChange={(e) => { setUsername(e.target.value); setError(""); }}
+                                    placeholder="請輸入帳號"
+                                    autoComplete="username"
+                                    required
+                                    className="mt-1 w-full px-4 py-2.5 rounded-2xl bg-[#F7FAF8] border border-[#D7E3DB] focus:border-[#4E6E5D] outline-none text-[#25332B]"
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="text-xs font-bold text-[#5C6F63]">密碼</span>
+                                <div className="relative mt-1">
+                                    <input
+                                        type={showPass ? "text" : "password"}
+                                        value={password}
+                                        onChange={(e) => { setPassword(e.target.value); setError(""); }}
+                                        placeholder="請輸入密碼"
+                                        autoComplete="current-password"
+                                        required
+                                        className="w-full px-4 py-2.5 pr-16 rounded-2xl bg-[#F7FAF8] border border-[#D7E3DB] focus:border-[#4E6E5D] outline-none text-[#25332B]"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPass(!showPass)}
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#5C6F63] hover:text-[#25332B]"
+                                    >
+                                        {showPass ? "隱藏" : "顯示"}
+                                    </button>
+                                </div>
+                            </label>
+                        </div>
+
+                        {error && (
+                            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold text-center">
+                                ⚠️ {error}
+                            </div>
+                        )}
+
+                        <button
+                            type="submit"
+                            className="w-full py-3 rounded-2xl text-sm font-bold bg-gradient-to-r from-[#4E6E5D] to-[#6B8E78] hover:opacity-95 text-white shadow-md transition-all"
+                        >
+                            登入名冊
+                        </button>
+                    </form>
+                </div>
+            );
+        };
+
+        // =====================================================================
+        // ===== 主程式（登入後顯示）=====
+        // =====================================================================
+        function DirectoryApp({ onLogout }) {
             const [data, setData] = useCloudState("directoryData", DEFAULT_DATA);
             const [activeCat, setActiveCat] = useState("all");
             const [cityFilter, setCityFilter] = useState("all");
@@ -669,6 +762,12 @@
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <SyncBadge />
                             <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                    onClick={onLogout}
+                                    className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-white text-[#5C6F63] border border-[#D7E3DB] hover:bg-rose-50 hover:text-rose-500 shadow-sm transition-colors"
+                                >
+                                    🚪 登出
+                                </button>
                                 <button
                                     onClick={() => setLocked(!locked)}
                                     className={`px-3.5 py-1.5 rounded-full text-xs font-bold shadow-sm transition-all ${locked ? "bg-[#A89A78] text-white" : "bg-white text-[#5C6F63] border border-[#D7E3DB] hover:bg-[#E5EFE8]"}`}
@@ -866,6 +965,22 @@
                     )}
                 </div>
             );
+        }
+
+        function App() {
+            const [authed, setAuthed] = useState(() => {
+                try { return sessionStorage.getItem(AUTH_STORAGE_KEY) === "1"; } catch { return false; }
+            });
+
+            const handleLogout = () => {
+                try { sessionStorage.removeItem(AUTH_STORAGE_KEY); } catch {}
+                setAuthed(false);
+            };
+
+            if (!authed) {
+                return <LoginScreen onSuccess={() => setAuthed(true)} />;
+            }
+            return <DirectoryApp onLogout={handleLogout} />;
         }
 
         const root = ReactDOM.createRoot(document.getElementById('root'));
